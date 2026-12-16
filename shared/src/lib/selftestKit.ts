@@ -4,6 +4,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { app } from "./app.ts";
 import { errorText } from "./i18n.ts";
+import { bufferText, describePane, paneState, shellReady, type PaneState } from "./selftestPanes.ts";
+import { api } from "./tauri.ts";
 import { isHindi } from "./selftestText.ts";
 
 export interface Begin {
@@ -73,10 +75,20 @@ export function none(problems: string[]): void {
 export function screenText(id: string): string {
   const s = app.sessions.get(id);
   if (!s) return "";
-  const b = s.term.buffer.active;
-  const lines: string[] = [];
-  for (let i = 0; i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? "");
-  return lines.join("\n");
+  return bufferText(s.term);
+}
+
+/** Waits until every one of these panes has a shell that waits for a command; a failure names each pane's state. */
+export async function shellsReady(what: string, ids: string[], ms: number): Promise<void> {
+  let panes: PaneState[] = [];
+  const look = async () => {
+    const open = ids.map((id) => app.sessions.get(id) ?? fail(`${what}: pane ${id} is gone`));
+    // The rule that decides whether closing or updating asks (FG-028), not one of the self-test's own.
+    const busy = await api.busy(open.flatMap((s) => s.ptyId ?? [])).catch(() => null);
+    panes = open.map((s) => paneState(s, s.ptyId === null || !busy ? null : busy.includes(s.ptyId)));
+    return panes.every(shellReady);
+  };
+  await until(what, look, ms).catch((e) => fail(`${errorText(e)}: ${panes.map(describePane).join("; ")}`));
 }
 
 export const find = (selector: string, root: ParentNode = document): HTMLElement => root.querySelector<HTMLElement>(selector) ?? fail(`no ${selector} on the page`);

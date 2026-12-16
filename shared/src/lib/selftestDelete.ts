@@ -16,10 +16,11 @@ import { t } from "./i18n.ts";
 import appEn from "../locales/en.json";
 import appHi from "../locales/hi.json";
 import { shellKindForProfile } from "./shellQuote.ts";
-import { clearLineKeys, pastedDelete, quotedDeleteCommand, splitDeleteCommand, type DeleteShell } from "./selftestCommands.ts";
+import { clearLineKeys, pastedDelete, quotedDeleteCommand, sleeperCommand, splitDeleteCommand, type DeleteShell } from "./selftestCommands.ts";
 import type { Session } from "./session.ts";
 import { pieces } from "./selftestText.ts";
-import { fail, find, inside, none, rust, screenText, sleep, step, until, windowRect } from "./selftestKit.ts";
+import { fail, find, inside, none, rust, screenText, shellsReady, sleep, step, until, windowRect } from "./selftestKit.ts";
+import { unbroken } from "./selftestPanes.ts";
 
 // ----- DOM helpers -----
 
@@ -505,13 +506,22 @@ async function commandPrompt(ctx: Ctx): Promise<void> {
   const tabId = app.state.activeTab;
   const pane = app.tab!.active;
   try {
-    const last = () => screenText(pane).trimEnd().split("\n").at(-1) ?? "";
-    await until("the Command Prompt", () => app.sessions.get(pane)?.ptyId != null && last().toLowerCase().endsWith("\\cmd>"), 30000);
+    await shellsReady("the Command Prompt", [pane], 30000);
     const s = app.sessions.get(pane)!;
+    // FG-028 here too: an update asks while a command runs, and not for a Command Prompt that only waits.
+    await app.installUpdate();
+    if (document.querySelector(".dialog")) fail("the update asked although the Command Prompt only waits");
+    await api.write(s.ptyId!, `${sleeperCommand(true)}\r`);
+    await until("running program seen", async () => (await api.busy([s.ptyId!])).length > 0, 10000);
+    const asked = app.installUpdate();
+    await until("the update's question", () => !!app.state.dialog);
+    app.state.dialog?.resolve(false);
+    await asked;
+    await shellsReady("the Command Prompt after a command", [pane], 30000);
     // The full path, in the sandbox: nothing here depends on the folder the prompt is in.
     const line = quotedDeleteCommand("cmd", `${ctx.root}\\cmd\\${name}`);
     s.typeText(line);
-    await until("the delete typed", () => screenText(pane).replace(/\n/g, "").includes(line));
+    await until("the delete typed", () => unbroken(screenText(pane)).includes(unbroken(line)));
     if (app.state.fixHint || app.state.autocomplete.popupOpen) fail("a suggestion opened in Command Prompt");
     press(s, "Enter");
     await until("the delete ran", async () => !(await rust.exists(`cmd/${name}`)), 20000);

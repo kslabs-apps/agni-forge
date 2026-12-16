@@ -14,7 +14,7 @@ import { leaves } from "./layout.ts";
 import { normalize } from "./settings.ts";
 import { findTheme } from "./themes.ts";
 import { wrongLanguage, type Catalogue } from "./selftestText.ts";
-import { clippedHindi, fail, find, inside, none, rust, screenText, shownTexts, sleep, until, windowRect, type Begin } from "./selftestKit.ts";
+import { clippedHindi, fail, find, inside, none, rust, screenText, shellsReady, shownTexts, sleep, until, windowRect, type Begin } from "./selftestKit.ts";
 
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").replace(/^\/private\//, "/");
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -48,7 +48,10 @@ export async function upgradeKept(begin: Begin, platform: string): Promise<void>
   const sep = platform === "windows" ? "\\" : "/";
   const want = [["My Project"], ["My Project", "src"], ["Notes"]].map((p) => norm([begin.home, ...p].join(sep)));
   const panes = tabs.flatMap((x) => leaves(x.root)).map((p) => app.sessions.get(p)!);
-  await until("the shells of 0.5.0's visible panes", () => panes.slice(0, 2).every((s) => s.ptyId != null && s.atPrompt), 60000);
+  // On Windows the second one is a Command Prompt, which never reports its prompt (FG-024).
+  await shellsReady("the shells of 0.5.0's visible panes", panes.slice(0, 2).map((s) => s.id), 60000);
+  // Nobody is asked about a shell that only waits: closing, quitting and updating go by this answer (FG-028).
+  if (await api.busyAny()) fail("a program counts as running although every restored shell only waits");
   await rust.note(`startup-to-prompt=${await rust.uptime()}ms`);
   for (const [i, s] of panes.entries()) {
     const got = norm(s.cwd);
