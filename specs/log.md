@@ -1,5 +1,6 @@
 # 2026-12-16
 
+* **Update**: [First version plan](plan.md) (section 6), [Issues](issues.md) `FG-028`: an update asks before it stops a running command.
 * **Add**: [Built-in self-test](self-test.md): the suite's contract (`KS_SELFTEST`, required steps, DEV builds only, no focus), with [Releasing](release.md) on `verify-installer` and the self-test gate; [Issues](issues.md) `FG-027`.
 * **Update**: [Releasing](release.md), [First version plan](plan.md) (Packaging): a push starts no macOS job; CI runs on macOS only by hand, and a DEV rehearsal skips its Mac tests only after such a run.
 * **Update**: [First version plan](plan.md) (section 6), [Issues](issues.md) `FG-026`, [Dependencies](dependencies.md), [Releasing](release.md): signed Mac updates install in place through ks-utility's `signed-update`, with **Retry** for a version that was put back.

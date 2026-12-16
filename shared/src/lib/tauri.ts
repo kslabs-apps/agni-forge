@@ -181,6 +181,7 @@ export const api = {
   clipboardWrite: (text: string) => invoke<void>("clipboard_write", { text }),
   updateDue: () => invoke<boolean>("update_due"),
   updateCheck: () => invoke<unknown>("update_check"),
+  updateDownload: () => invoke<void>("update_download"),
   updateInstall: (retry: boolean) => invoke<string>("update_install", { retry }),
   startupConfirmed: () => invoke<void>("startup_confirmed"),
   // Project Folder Tree, Preview & Git

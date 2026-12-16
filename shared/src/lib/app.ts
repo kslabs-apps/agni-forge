@@ -5,7 +5,7 @@
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createUpdateStore, type CheckResult, type Opened, type UpdateStore } from "ks-utility";
-import { quitDelay } from "./updateQuit.ts";
+import { downloadThenInstall, mayQuit, quitDelay, type UpdateSteps } from "./updateQuit.ts";
 import {
   api,
   onMenu,
@@ -72,6 +72,8 @@ export interface Dialog {
   ok: string;
   cancel?: string;
   danger?: boolean;
+  /** Cancel has the focus, so Enter keeps everything as it is. */
+  cancelFirst?: boolean;
   resolve(ok: boolean): void;
 }
 
@@ -302,7 +304,7 @@ export class App {
     this.updates = createUpdateStore(
       {
         check: () => api.updateCheck() as Promise<CheckResult>,
-        install: async () => (await api.updateInstall(this.retryUpdate)) as Opened,
+        install: async () => (await downloadThenInstall(this.updateSteps)) as Opened,
         errorNote: (e, during) =>
           isMsg(e) ? { key: e.code, params: e.params } : { key: during === "check" ? "common.appUpdate.checkFailed" : "common.appUpdate.installFailed", params: { detail: errorText(e) } },
       },
@@ -878,9 +880,21 @@ export class App {
     await getCurrentWindow().destroy();
   }
 
-  /** "Download and install", or "Retry" for a version that was put back. Saves the session and
-   * quits once the update can replace the app; a refused update leaves the app open. */
+  /** One rule for quitting by hand and for an update: a program runs in some window's terminal. */
+  private anyBusy = (): Promise<boolean> => api.busyAny().catch(() => false);
+
+  private updateSteps: UpdateSteps = {
+    busy: this.anyBusy,
+    ask: () => this.confirm({ title: t("update.busyTitle"), body: t("update.busyBody"), ok: t("update.busyOk"), danger: true, cancelFirst: true }),
+    download: () => api.updateDownload(),
+    install: () => api.updateInstall(this.retryUpdate),
+  };
+
+  /** "Download and install", or "Retry" for a version that was put back. Asks first when a command
+   * runs (FG-028). Saves the session and quits once the update can replace the app; a refused or
+   * cancelled update leaves the app open. */
   async installUpdate(retry = false): Promise<void> {
+    if (!(await mayQuit(this.updateSteps))) return;
     this.retryUpdate = retry;
     const delay = quitDelay(await this.updates.installNow());
     if (delay === null) return;
@@ -888,7 +902,7 @@ export class App {
   }
 
   async quit(): Promise<void> {
-    if (this.state.settings.confirmClose && (await api.busyAny().catch(() => false))) {
+    if (this.state.settings.confirmClose && (await this.anyBusy())) {
       const ok = await this.confirm({ title: t("confirm.closeTitle"), body: t("confirm.quitBody"), ok: t("confirm.quitOk"), danger: true });
       if (!ok) return;
     }

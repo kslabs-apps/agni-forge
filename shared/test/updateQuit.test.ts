@@ -13,7 +13,7 @@ registerHooks({
   },
 });
 const { createUpdateStore, INSTALL_QUIT_AFTER_MS, MAC_QUIT_AFTER_MS } = await import("ks-utility");
-const { PREVIOUSLY_FAILED, quitDelay } = await import("../src/lib/updateQuit.ts");
+const { downloadThenInstall, mayQuit, NOT_INSTALLED, PREVIOUSLY_FAILED, quitDelay } = await import("../src/lib/updateQuit.ts");
 
 type Opened = import("ks-utility").Opened;
 
@@ -63,4 +63,52 @@ test("FG-026 Retry's message exists in both languages", () => {
     const texts = JSON.parse(readFileSync(new URL(`../src/locales/${lang}.json`, import.meta.url), "utf8"));
     assert.match(texts[PREVIOUSLY_FAILED], /\{version\}/);
   }
+});
+
+/** "Download and install" as `App.installUpdate` runs it, with what it did in order. `running`: what each look at the terminals finds. */
+async function pressWithTerminals(running: boolean[], answers: boolean[]) {
+  const did: string[] = [];
+  const steps = {
+    busy: async () => (did.push("look"), running.shift()!),
+    ask: async () => (did.push("ask"), answers.shift()!),
+    download: async () => void did.push("download"),
+    install: async () => (did.push("install"), "installing"),
+  };
+  if (!(await mayQuit(steps))) return { did, delay: null, note: undefined };
+  const { delay, note } = await pressInstall(() => downloadThenInstall(steps));
+  return { did, delay, note };
+}
+
+// issue: FG-028
+test("FG-028 with every terminal idle the update goes straight on", async () => {
+  assert.deepEqual(await pressWithTerminals([false, false], []), { did: ["look", "download", "look", "install"], delay: INSTALL_QUIT_AFTER_MS, note: "common.appUpdate.installing" });
+});
+
+// issue: FG-028
+test("FG-028 a running command asks before the download, and Cancel changes nothing", async () => {
+  assert.deepEqual(await pressWithTerminals([true], [false]), { did: ["look", "ask"], delay: null, note: undefined });
+});
+
+// issue: FG-028
+test("FG-028 'Quit & update anyway' goes on, and is asked again while the command still runs", async () => {
+  assert.deepEqual((await pressWithTerminals([true, false], [true])).did, ["look", "ask", "download", "look", "install"]);
+  assert.deepEqual((await pressWithTerminals([true, true], [true, true])).did, ["look", "ask", "download", "look", "ask", "install"]);
+});
+
+// issue: FG-028
+test("FG-028 a command started during the download asks; Cancel then installs nothing, keeps the app open and says so", async () => {
+  assert.deepEqual(await pressWithTerminals([false, true], [false]), { did: ["look", "download", "look", "ask"], delay: null, note: NOT_INSTALLED });
+});
+
+// issue: FG-028
+test("FG-028 the question is in both languages, and Cancel has the focus", () => {
+  for (const [lang, ok] of [["en", "Quit & update anyway"], ["hi", "फिर भी बंद करके अपडेट करें"]]) {
+    const texts = JSON.parse(readFileSync(new URL(`../src/locales/${lang}.json`, import.meta.url), "utf8"));
+    assert.equal(texts["update.busyOk"], ok);
+    for (const k of ["update.busyTitle", "update.busyBody", NOT_INSTALLED]) assert.ok(texts[k], `${lang} ${k}`);
+  }
+  // The dialog itself, with Enter and Escape, is tried by the self-test's step "update-question".
+  const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
+  assert.match(read("lib/app.ts"), /ask: \(\) => this\.confirm\(\{ title: t\("update\.busyTitle"\)[^\n]*cancelFirst: true/);
+  assert.match(read("components/Overlays.tsx"), /dialog\?\.cancelFirst \? cancel : ok\)\.current\?\.focus\(\)/);
 });

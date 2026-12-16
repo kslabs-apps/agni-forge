@@ -87,6 +87,8 @@ Through `ks-utility`'s shared app-update helpers (Rust `ks_utility::app_update`,
 | Refused because this file was put back before | `update.previouslyFailed`, and the button reads **Retry** | stays open; Retry installs it again |
 | An error, or a listed file that cannot be fetched | the error | stays open |
 
+**A running command (`FG-028`):** when a program runs in any terminal of any window (the rule of quitting by hand, `pty_busy_any`, whatever the setting "Ask before closing" says), **Download and install** and **Retry** first ask "Quit and update?", with **Cancel** focused. The app looks once more after the download and asks again if one runs then; Cancel there installs nothing and says so (`update.notInstalled`). That second look is before the install, not right before the quit: from `install_retrying` on, ks-utility's swap script waits for the app to quit and cannot be called off. So Rust has two commands, `update_download` and `update_install`. The same on macOS and Windows.
+
 A new version must show that it started: `confirm::on_start()` at process start and `confirm::confirm_startup()` once the first window is up (`startup_confirmed`). Without the second within 60 seconds the previous version is put back.
 
 ## 7. Layout

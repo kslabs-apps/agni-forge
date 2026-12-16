@@ -496,6 +496,11 @@ async fn update_check(app: State<'_, App>) -> Result<updates::Check, Msg> {
 }
 
 #[tauri::command]
+async fn update_download(app: State<'_, App>) -> Result<(), Msg> {
+    app.updater.download().await
+}
+
+#[tauri::command]
 async fn update_install(app: State<'_, App>, retry: bool) -> Result<&'static str, Msg> {
     app.updater.install(retry).await
 }
@@ -800,6 +805,7 @@ pub fn run() {
             clipboard_write,
             update_due,
             update_check,
+            update_download,
             update_install,
             startup_confirmed,
             pty_busy_any,

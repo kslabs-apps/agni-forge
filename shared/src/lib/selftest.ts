@@ -7,6 +7,7 @@ import { getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { app } from "./app.ts";
 import { leaves, paneGeometryProblems, rowsFit, type Rect } from "./layout.ts";
 import { api } from "./tauri.ts";
+import { t } from "./i18n.ts";
 import { clampWindowBounds, parseLayout } from "./layoutStore.ts";
 import { extractDiagnosticLinks, resolveDiagnosticPath } from "./diagnostics.ts";
 import { failingBlockCommand, shellCheckCommand, sleeperCommand } from "./selftestCommands.ts";
@@ -200,6 +201,30 @@ async function steps(begin: Begin): Promise<void> {
     await api.write(ptyId, sleeper);
     await until("running program seen", async () => (await api.busy([ptyId])).includes(ptyId), 10000);
     await until("program ended", async () => !(await api.busy([ptyId])).includes(ptyId), 20000);
+  });
+
+  // FG-028: an update asks before it stops a running command. Nothing can be installed here: no update
+  // was looked for, so going on ends at "no update found".
+  await step("update-question", async () => {
+    const dialog = () => document.querySelector<HTMLElement>(".dialog");
+    await app.installUpdate();
+    if (dialog()) throw new Error("asked although every terminal is idle");
+    const ptyId = session().ptyId!;
+    await api.write(ptyId, `${sleeperCommand(windows)}\r`);
+    await until("running program seen", async () => (await api.busy([ptyId])).includes(ptyId), 10000);
+    for (const answer of ["Escape", "cancel", "anyway"] as const) {
+      const done = app.installUpdate();
+      await until("the question", () => !!dialog());
+      const [cancel, anyway] = dialog()!.querySelectorAll<HTMLButtonElement>(".dialog-buttons button");
+      if (cancel.textContent !== t("common.cancel") || anyway.textContent !== t("update.busyOk")) throw new Error(`buttons ${cancel.textContent}, ${anyway.textContent}`);
+      if (document.activeElement !== cancel) throw new Error("Cancel does not have the focus");
+      if (answer === "Escape") cancel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else (answer === "cancel" ? cancel : anyway).click();
+      await until("the question closes", () => !dialog());
+      await done;
+      if (session().ptyId !== ptyId || app.updates.getState().phase === "downloading") throw new Error(`${answer}: something was started or stopped`);
+    }
+    await until("program ended", async () => !(await api.busy([ptyId])).includes(ptyId), 30000);
   });
 
   // 8. This system's integrations: blur on and off, and the Dock menu (macOS) or the
