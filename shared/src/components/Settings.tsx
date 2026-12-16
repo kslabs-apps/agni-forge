@@ -8,6 +8,7 @@ import { parseTheme, type Theme } from "../lib/themes.ts";
 import { parseWorkflowsFile, serializeWorkflows } from "../lib/workflows.ts";
 import { joinArgs, splitArgs } from "../lib/text.ts";
 import { api } from "../lib/tauri.ts";
+import { PREVIOUSLY_FAILED } from "../lib/updateQuit.ts";
 import { formatBytes } from "ks-utility";
 import { Icon } from "./Icon.tsx";
 import { useUpdates } from "./Overlays.tsx";
@@ -559,6 +560,7 @@ function Updates() {
   const { settings: s, info } = useApp();
   const u = useUpdates();
   const dev = !info || info.version === "0.0.0";
+  const retry = u.note?.key === PREVIOUSLY_FAILED;
   return (
     <section>
       <h3>{t("common.appUpdate.section")}</h3>
@@ -578,12 +580,9 @@ function Updates() {
           <button
             className="button primary"
             disabled={u.phase === "downloading"}
-            onClick={async () => {
-              const opened = await app.updates.installNow();
-              if (opened) app.afterUpdateOpened(opened);
-            }}
+            onClick={() => void app.installUpdate(retry)}
           >
-            {t("common.appUpdate.installButton", { size: formatBytes(u.available.size) })}
+            {retry ? t("common.retry") : t("common.appUpdate.installButton", { size: formatBytes(u.available.size) })}
           </button>
         </div>
       )}
@@ -731,7 +730,7 @@ function About() {
       <div className="about-head">
         <img src="/icon.png" alt="" width={56} height={56} />
         <div>
-          <strong>{info?.dev ? "KS Forge DEV" : "KS Forge"}</strong>
+          <strong>{info?.dev ? "Agni Forge DEV" : "Agni Forge"}</strong>
           <p className="muted">{info && info.version !== "0.0.0" ? t("about.version", { version: info.version }) : t("common.appUpdate.dev")}</p>
         </div>
       </div>

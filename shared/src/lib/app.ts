@@ -4,7 +4,8 @@
 // the state, keyed by pane id.
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createUpdateStore, MAC_QUIT_AFTER_MS, type CheckResult, type Opened, type UpdateStore } from "ks-utility";
+import { createUpdateStore, type CheckResult, type Opened, type UpdateStore } from "ks-utility";
+import { downloadThenInstall, mayQuit, quitDelay, type UpdateSteps } from "./updateQuit.ts";
 import {
   api,
   onMenu,
@@ -71,6 +72,8 @@ export interface Dialog {
   ok: string;
   cancel?: string;
   danger?: boolean;
+  /** Cancel has the focus, so Enter keeps everything as it is. */
+  cancelFirst?: boolean;
   resolve(ok: boolean): void;
 }
 
@@ -133,14 +136,14 @@ export interface FixHint {
 
 /**
  * The confirmation before a delete (D51). `resolved`: one known target, with counts; Trash and
- * red button are both offered. `unresolved`: KS Forge cannot tell what the command deletes
- * (see `reason`, also a folder KS Forge will not trash); Trash is not offered. In both modes the red
+ * red button are both offered. `unresolved`: Agni Forge cannot tell what the command deletes
+ * (see `reason`, also a folder Agni Forge will not trash); Trash is not offered. In both modes the red
  * button only lets the shell run the confirmed line, exactly as typed.
  */
 export interface DeleteConfirm {
   paneId: string;
   line: string;
-  /** The command shown: the line, or what KS Forge typed when the prompt could not be read. */
+  /** The command shown: the line, or what Agni Forge typed when the prompt could not be read. */
   shown: string;
   /** What followed the cursor when the confirmation opened. */
   rest: string;
@@ -232,6 +235,8 @@ export class App {
   state: State;
   readonly sessions = new Map<string, Session>();
   readonly updates: UpdateStore;
+  /** Install a version that was put back before (`PREVIOUSLY_FAILED`), for the install that runs. */
+  private retryUpdate = false;
   private listeners = new Set<() => void>();
   private byPty = new Map<number, Session>();
   private saveTimer = 0;
@@ -299,11 +304,11 @@ export class App {
     this.updates = createUpdateStore(
       {
         check: () => api.updateCheck() as Promise<CheckResult>,
-        install: async () => (await api.updateInstall()) as Opened,
+        install: async () => (await downloadThenInstall(this.updateSteps)) as Opened,
         errorNote: (e, during) =>
           isMsg(e) ? { key: e.code, params: e.params } : { key: during === "check" ? "common.appUpdate.checkFailed" : "common.appUpdate.installFailed", params: { detail: errorText(e) } },
       },
-      "KS Forge",
+      "Agni Forge",
     );
   }
 
@@ -407,7 +412,13 @@ export class App {
     void getCurrentWindow().onMoved(onWindowGeometry);
     void getCurrentWindow().onResized(onWindowGeometry);
     void this.syncSystem();
-    void getCurrentWindow().show();
+    void getCurrentWindow().show().then(() => {
+      // Keeps an update that was just installed. The timer is for a window nobody can see (a locked
+      // screen): no frame is drawn there, and the new version must not be put back for that.
+      const confirm = () => void api.startupConfirmed().catch(() => {});
+      requestAnimationFrame(confirm);
+      setTimeout(confirm, 3000);
+    });
     void this.refreshWindowBounds();
     this.scheduleUpdateChecks();
 
@@ -869,12 +880,22 @@ export class App {
     await getCurrentWindow().destroy();
   }
 
-  afterUpdateOpened(opened: string): void {
-    const quit = async () => {
-      await this.saveSessionNow();
-      await api.quitApp();
-    };
-    setTimeout(() => void quit(), opened === "macos-closes" ? MAC_QUIT_AFTER_MS : 1000);
+  private updateSteps: UpdateSteps = {
+    busy: () => api.busyAny(),
+    ask: () => this.confirm({ title: t("update.busyTitle"), body: t("update.busyBody"), ok: t("update.busyOk"), danger: true, cancelFirst: true }),
+    download: () => api.updateDownload(),
+    install: () => api.updateInstall(this.retryUpdate),
+  };
+
+  /** "Download and install", or "Retry" for a version that was put back. Asks first when a command
+   * runs (FG-028). Saves the session and quits once the update can replace the app; a refused or
+   * cancelled update leaves the app open. */
+  async installUpdate(retry = false): Promise<void> {
+    if (!(await mayQuit(this.updateSteps))) return;
+    this.retryUpdate = retry;
+    const delay = quitDelay(await this.updates.installNow());
+    if (delay === null) return;
+    setTimeout(() => void this.saveSessionNow().finally(() => api.quitApp()), delay);
   }
 
   async quit(): Promise<void> {
@@ -1482,7 +1503,7 @@ export class App {
     else this.showToast(t("delete.lineChanged"));
   }
 
-  /** "Move to Trash" (Recycle Bin on Windows): only for a target KS Forge resolved; never a permanent delete. */
+  /** "Move to Trash" (Recycle Bin on Windows): only for a target Agni Forge resolved; never a permanent delete. */
   async confirmTrash(): Promise<void> {
     const c = this.state.deleteConfirm;
     const session = c ? this.sessions.get(c.paneId) : undefined;
@@ -1553,7 +1574,7 @@ export class App {
       const tab = this.state.tabs.find((x) => L.contains(x.root, session.id));
       const seconds = Math.round(ms / 1000);
       sendNotification({
-        title: tab ? this.tabTitle(tab) : "KS Forge",
+        title: tab ? this.tabTitle(tab) : "Agni Forge",
         body: code === 0 ? t("notify.done", { seconds }) : t("notify.failed", { seconds, code }),
       });
     } catch {
@@ -1694,7 +1715,7 @@ export class App {
 
   private updateWindowTitle(): void {
     const tab = this.tab;
-    const name = this.state.info?.dev ? "KS Forge DEV" : "KS Forge";
+    const name = this.state.info?.dev ? "Agni Forge DEV" : "Agni Forge";
     const title = tab ? `${this.tabTitle(tab)} — ${name}` : name;
     void getCurrentWindow().setTitle(title).catch(() => {});
   }

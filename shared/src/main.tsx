@@ -5,7 +5,6 @@ import "./styles.css";
 import { App } from "./App.tsx";
 import { app } from "./lib/app.ts";
 import { errorText } from "./lib/i18n.ts";
-import { runSelfTest } from "./lib/selftest.ts";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -13,14 +12,11 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
-void import("@tauri-apps/api/core").then(({ invoke }) => invoke("selftest_progress", { step: "page loaded" }).catch(() => {}));
-
-app
-  .start()
-  .then(runSelfTest)
-  .catch((e) => {
-    // In the self-test a start-up error is its result (CI shows it).
-    void import("@tauri-apps/api/core").then(({ invoke }) => invoke("selftest_report", { ok: false, report: `start-up failed: ${errorText(e)}` }));
+const started = app.start();
+started.catch((e) => {
   document.body.textContent = errorText(e);
   console.error(e);
 });
+
+// Only a DEV build with the self-test has this; anywhere else the bundler drops it (vite.config.ts).
+if (__KS_SELFTEST__) void import("./lib/selftest.ts").then((m) => started.then(m.runSelfTest, m.startFailed));

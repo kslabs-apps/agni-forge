@@ -1,4 +1,4 @@
-# KS Forge shell integration (bash), loaded with --rcfile. Runs the user's own files first:
+# Agni Forge shell integration (bash), loaded with --rcfile. Runs the user's own files first:
 # the login files when bash was asked to be a login shell, else ~/.bashrc.
 if [[ -n "$KSF_BASH_LOGIN" ]]; then
   unset KSF_BASH_LOGIN

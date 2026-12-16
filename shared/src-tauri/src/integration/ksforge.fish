@@ -1,4 +1,4 @@
-# KS Forge shell integration (fish), loaded with --init-command after the user's config.
+# Agni Forge shell integration (fish), loaded with --init-command after the user's config.
 if not set -q KSF_INTEGRATED; and status is-interactive
   set -g KSF_INTEGRATED 1
   if functions -q fish_prompt; and not functions -q __ksf_orig_fish_prompt

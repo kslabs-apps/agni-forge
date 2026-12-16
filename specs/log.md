@@ -1,5 +1,13 @@
 # 2026-12-16
 
+* **Update**: [Built-in self-test](self-test.md), [Issues](issues.md) `FG-030` (a Command Prompt has no prompt mark to wait for) and `FG-031` (open: an idle Git Bash tab counts as running).
+* **Update**: `.github/workflows/release.yml` and `ks-utility-bump.yml`: call `ks-utility` at `@release` with `secrets: inherit`, add `approve` job and `environment: production` on `mac` signing/release runs ([Releasing](release.md)).
+* **Update**: [Releasing](release.md): `main` is the one trunk; CI runs on pull requests and on pushes to `main`.
+* **Update**: the app is called **Agni Forge** ([Releasing](release.md), "The change of name", [First version plan](plan.md) section 1, [Issues](issues.md) `FG-029`). Older entries here and in [Progress](progress.md) keep the name they were written with.
+* **Update**: [First version plan](plan.md) (section 6), [Issues](issues.md) `FG-028`: an update asks before it stops a running command.
+* **Add**: [Built-in self-test](self-test.md): the suite's contract (`KS_SELFTEST`, required steps, DEV builds only, no focus), with [Releasing](release.md) on `verify-installer` and the self-test gate; [Issues](issues.md) `FG-027`.
+* **Update**: [Releasing](release.md), [First version plan](plan.md) (Packaging): a push starts no macOS job; CI runs on macOS only by hand, and a DEV rehearsal skips its Mac tests only after such a run.
+* **Update**: [First version plan](plan.md) (section 6), [Issues](issues.md) `FG-026`, [Dependencies](dependencies.md), [Releasing](release.md): signed Mac updates install in place through ks-utility's `signed-update`, with **Retry** for a version that was put back.
 * **Update**: [Progress](progress.md): v0.5.0 released for macOS and Windows; the Full Disk Access grant survives an update between two certificate-signed builds (`FG-017` fixed).
 * **Update**: [Issues](issues.md) `FG-024`: Settings says on Windows that Command Prompt has no autocomplete, fix-it or delete confirmation (owner choice); two Hindi texts changed after the owner's review.
 * **Update**: [Issues](issues.md) `FG-018` to `FG-021`: the self-test proves the delete flow in the real app (`selftestDelete.ts`, Rust sandbox `selftest_fs.rs`; self-test data now fully in a temporary folder) and found three defects: autocomplete dead at macOS zsh/bash prompts (`pty.rs`), a stale suggestion over the drop-down (`app.ts`), the drop-down cut off at a pane's bottom (`acLayout.ts`). See [Progress](progress.md).

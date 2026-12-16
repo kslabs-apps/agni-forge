@@ -52,12 +52,12 @@ test("every purpose string key is in Info.plist, English and Hindi, and nothing 
 });
 
 // issue: FG-016
-test("a purpose string names KS Forge in all three files, and Hindi keeps the Latin product name", () => {
+test("a purpose string names Agni Forge in all three files, and Hindi keeps the Latin product name", () => {
   for (const k of KEYS) {
     const en = read("en.lproj", "InfoPlist.strings").match(new RegExp(`"${k}" = "([^"]+)";`))[1];
     const hi = read("hi.lproj", "InfoPlist.strings").match(new RegExp(`"${k}" = "([^"]+)";`))[1];
     const inPlist = read("Info.plist").match(new RegExp(`<key>${k}</key>\\s*<string>([^<]+)</string>`))[1];
     assert.equal(inPlist, en, `${k}: Info.plist and en.lproj differ`);
-    assert.ok(en.startsWith("KS Forge") && hi.startsWith("KS Forge"), k);
+    assert.ok(en.startsWith("Agni Forge") && hi.startsWith("Agni Forge"), k);
   }
 });

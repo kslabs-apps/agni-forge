@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the KS Forge app icon (our own design) as a 1024 x 1024 PNG, with the standard
+"""Draws the Agni Forge app icon (our own design) as a 1024 x 1024 PNG, with the standard
 library only: a deep indigo rounded square, a glowing amber prompt chevron and a light
 cursor bar. `npm run tauri icon <png>` then makes every size Tauri needs.
 

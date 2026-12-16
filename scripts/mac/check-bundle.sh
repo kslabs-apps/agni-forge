@@ -3,7 +3,7 @@
 # *UsageDescription key of desktop/mac/Info.plist is in the app's Info.plist, and the English and
 # Hindi InfoPlist.strings are inside Resources and valid.
 #
-#   scripts/mac/check-bundle.sh "<path>/KS Forge.app" [desktop/mac/Info.plist]
+#   scripts/mac/check-bundle.sh "<path>/Agni Forge.app" [desktop/mac/Info.plist]
 set -eu
 APP=${1:?app bundle}
 SRC=${2:-$(dirname "$0")/../../desktop/mac/Info.plist}

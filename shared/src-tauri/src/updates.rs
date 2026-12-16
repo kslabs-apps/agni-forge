@@ -4,6 +4,11 @@
 //! network request: on the button, and once a day while "Check for updates automatically"
 //! is on (the interface decides when; `due` says whether a day has passed).
 //!
+//! macOS: a signed release replaces the app in place. The release's `SHA256SUMS` and its
+//! signature go to `ks_utility::app_update::install::install_retrying`, which checks them, the
+//! app in the image and its version, and swaps the app once it has quit (FG-026). Windows, and a
+//! release without `SHA256SUMS`, open the installer as before.
+//!
 //! The decisions (versions, the daily schedule, reading the release, which file, the
 //! checksum rule) are the suite's shared ones from `ks_utility::app_update`
 //! (ks-utility `specs/app-update.md`); this file does the request, download and opening.
@@ -19,7 +24,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
-use ks_utility::app_update::{self, Outcome, Platform, Repo};
+use ks_utility::app_update::install::{self, InstallError, Installation, Opened, Refusal, Trust};
+use ks_utility::app_update::signature::{SIGNATURE_NAME, SUMS_NAME};
+use ks_utility::app_update::{self, Asset, Outcome, Platform, Release, Repo};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
@@ -27,16 +34,39 @@ use crate::msg;
 use crate::msg::Msg;
 
 pub const REPO: &str = "kslabs-apps/agni-forge";
+/// The macOS bundle identifier an update must carry (`tauri.conf.json`). The DEV variant never
+/// gets this far: it has no update to install.
+const BUNDLE_ID: &str = "com.ks.forge";
+/// The app's name, as the downloader in the update's quarantine mark (macOS).
+const APP_NAME: &str = "Agni Forge";
 const STATE_FILE: &str = "app-update.json";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// A newer release, with the files to take from it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Found {
     version: String,
-    file: String,
-    size: u64,
-    url: String,
+    installer: Asset,
+    /// The release's `SHA256SUMS` and `SHA256SUMS.sig`, when it has them.
+    sums: Option<Asset>,
+    signature: Option<Asset>,
+}
+
+impl Found {
+    fn new(version: String, installer: Asset, release: &Release) -> Self {
+        let file = |name: &str| release.find(|n| n == name).cloned();
+        Self { version, installer, sums: file(SUMS_NAME), signature: file(SIGNATURE_NAME) }
+    }
+}
+
+/// The downloaded files of an update, each with the SHA-256 GitHub lists for it.
+#[derive(Debug)]
+struct Files {
+    installer: PathBuf,
     sha256: String,
+    /// The release's checksums and, when it has one, their signature. `None`: the system's own
+    /// installer takes the file.
+    signed: Option<(Vec<u8>, Option<String>)>,
 }
 
 /// What the interface's update store reads (ks-utility `CheckResult`).
@@ -67,12 +97,14 @@ pub struct Updater {
     dev: bool,
     dir: PathBuf,
     found: Mutex<Option<Found>>,
+    /// What `download` fetched, with its version, until `install` takes it.
+    ready: Mutex<Option<(Files, String)>>,
     busy: AtomicBool,
 }
 
 impl Updater {
     pub fn new(current: String, data_dir: &Path, dev: bool) -> Self {
-        Self { current, dev, dir: data_dir.to_path_buf(), found: Mutex::new(None), busy: AtomicBool::new(false) }
+        Self { current, dev, dir: data_dir.to_path_buf(), found: Mutex::new(None), ready: Mutex::new(None), busy: AtomicBool::new(false) }
     }
 
     /// A tagged build, and no check in the last day. Never for the DEV variant.
@@ -110,7 +142,7 @@ impl Updater {
             Outcome::NoInstaller { version } => (None, Check::NoInstaller { version }),
             Outcome::Available { version, asset } => {
                 let info = Info { version: version.clone(), size: asset.size };
-                (Some(Found { version, file: asset.name, size: asset.size, url: asset.url, sha256: asset.sha256 }), Check::Available { update: info })
+                (Some(Found::new(version, asset, &release)), Check::Available { update: info })
             }
         };
         if let Ok(mut f) = self.found.lock() {
@@ -119,44 +151,123 @@ impl Updater {
         Ok(check)
     }
 
-    /// Downloads the installer found by the last check, checks it, and opens it. Returns
-    /// "macos-closes" or "windows" (ks-utility `Opened`); the app then quits.
-    pub async fn install(&self) -> Result<&'static str, Msg> {
+    /// Downloads the update found by the last check and checks it. Nothing is installed or opened:
+    /// the interface asks first when a command is still running (FG-028), and then calls `install`.
+    pub async fn download(&self) -> Result<(), Msg> {
         let found = self.found.lock().ok().and_then(|f| f.clone()).ok_or_else(|| msg!("common.appUpdate.none"))?;
         if self.busy.swap(true, Ordering::SeqCst) {
             return Err(msg!("common.appUpdate.busy"));
         }
-        let r = self.fetch_and_open(&found).await;
+        let files = fetch_files(&found, &self.dir.join("app-update")).await;
+        if let Ok(mut ready) = self.ready.lock() {
+            *ready = None;
+        }
+        let r = files.map(|files| {
+            if let Ok(mut ready) = self.ready.lock() {
+                *ready = Some((files, found.version));
+            }
+        });
         self.busy.store(false, Ordering::SeqCst);
         r
     }
 
-    async fn fetch_and_open(&self, found: &Found) -> Result<&'static str, Msg> {
-        let dir = self.dir.join("app-update");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(|e| msg!("common.appUpdate.downloadFailed", detail = e))?;
-        let file = dir.join(&found.file);
-        download(&found.url, &file, found.size).await.map_err(|e| msg!("common.appUpdate.downloadFailed", detail = e))?;
-        let f2 = file.clone();
-        let got = tokio::task::spawn_blocking(move || ks_utility::sha256::sha256_file(&f2))
-            .await
-            .map_err(|e| msg!("common.appUpdate.downloadFailed", detail = e))?
-            .map_err(|e| msg!("common.appUpdate.downloadFailed", detail = e))?;
-        if !ks_utility::sha256::sha256_matches(&got, &found.sha256) {
-            let _ = std::fs::remove_file(&file);
-            return Err(msg!("common.appUpdate.damaged"));
+    /// Installs or opens what `download` fetched. Returns ks-utility's `Opened` word for the
+    /// interface (`opened_from`), which then quits the app, or keeps it open when the update was
+    /// refused. `retry` installs a file that was put back before because it did not start.
+    ///
+    /// From here on the update cannot be called off: ks-utility's swap script runs already and
+    /// installs at the next quit within its waiting time. So every question comes before this.
+    pub async fn install(&self, retry: bool) -> Result<&'static str, Msg> {
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return Err(msg!("common.appUpdate.busy"));
         }
-        // ks-utility marks the file as downloaded from the internet (quarantine on macOS, the
-        // internet zone on Windows) and opens it; the interface then quits the app (Windows at
-        // once, macOS after MAC_QUIT_AFTER) so the copy can be replaced.
-        let opened = app_update::install::open(&file, "KS Forge").map_err(|e| msg!("common.appUpdate.openFailed", detail = e))?;
-        Ok(match opened {
-            app_update::install::Opened::Windows => "windows",
-            // ks-utility's update store (v0.17.0): shows openedMacCloses; the app quits after
-            // MAC_QUIT_AFTER_MS.
-            app_update::install::Opened::Mac => "macos-closes",
-        })
+        let ready = self.ready.lock().ok().and_then(|mut r| r.take());
+        let r = match ready {
+            Some((files, version)) => install_files(files, version, Trust::suite(BUNDLE_ID, &self.current), retry).await,
+            None => Err(msg!("common.appUpdate.none")),
+        };
+        self.busy.store(false, Ordering::SeqCst);
+        r
     }
+}
+
+async fn install_files(files: Files, version: String, trust: Trust, retry: bool) -> Result<&'static str, Msg> {
+    // Hashing, mounting and copying the disk image: not on the async threads.
+    tokio::task::spawn_blocking(move || match &files.signed {
+        Some((sums, signature)) => {
+            opened_from(install::install_retrying(&files.installer, APP_NAME, sums, signature.as_deref(), &trust, retry), &version)
+        }
+        None => {
+            // The question may have stood open for a while since the download was checked.
+            if !ks_utility::sha256::sha256_file(&files.installer).is_ok_and(|got| ks_utility::sha256::sha256_matches(&got, &files.sha256)) {
+                return Err(msg!("common.appUpdate.damaged"));
+            }
+            // ks-utility marks the file as downloaded from the internet (quarantine on macOS, the
+            // internet zone on Windows) and opens it.
+            install::open(&files.installer, APP_NAME).map(opened_word).map_err(|e| msg!("common.appUpdate.openFailed", detail = e))
+        }
+    })
+    .await
+    .map_err(|e| msg!("common.appUpdate.installFailed", detail = e))?
+}
+
+/// ks-utility's update store (TypeScript) says the same words: "macos-closes" shows
+/// `openedMacCloses`.
+fn opened_word(opened: Opened) -> &'static str {
+    match opened {
+        Opened::Windows => "windows",
+        Opened::Mac => "macos-closes",
+    }
+}
+
+/// What the signed install answered, for the interface. A refusal is a result ("refused"): nothing
+/// was changed and the app stays open. A file that was put back before has its own message, with
+/// a button to try it again.
+fn opened_from(result: Result<Installation, InstallError>, version: &str) -> Result<&'static str, Msg> {
+    match result {
+        Ok(Installation::Installing) => Ok("installing"),
+        Ok(Installation::Handed { how, .. }) => Ok(opened_word(how)),
+        Err(InstallError::Refused(Refusal::PreviouslyFailed)) => Err(msg!("update.previouslyFailed", version = version)),
+        Err(InstallError::Refused(_)) => Ok("refused"),
+        Err(InstallError::Io(e)) => Err(msg!("common.appUpdate.installFailed", detail = e)),
+    }
+}
+
+/// Downloads the update's files into `dir`, emptied first. A file the release lists but that
+/// cannot be fetched is an error, never a reason to go on without the signature.
+async fn fetch_files(found: &Found, dir: &Path) -> Result<Files, Msg> {
+    let failed = |e: std::io::Error| msg!("common.appUpdate.downloadFailed", detail = e);
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(failed)?;
+    let installer = fetch(&found.installer, dir).await?;
+    let mut signed = None;
+    if cfg!(target_os = "macos")
+        && let Some(sums) = &found.sums
+    {
+        let sums = std::fs::read(fetch(sums, dir).await?).map_err(failed)?;
+        let signature = match &found.signature {
+            Some(s) => Some(String::from_utf8_lossy(&std::fs::read(fetch(s, dir).await?).map_err(failed)?).into_owned()),
+            None => None,
+        };
+        signed = Some((sums, signature));
+    }
+    Ok(Files { installer, sha256: found.installer.sha256.clone(), signed })
+}
+
+/// Downloads `asset` into `dir` under its own name; a file with another SHA-256 is deleted.
+async fn fetch(asset: &Asset, dir: &Path) -> Result<PathBuf, Msg> {
+    let file = dir.join(&asset.name);
+    download(&asset.url, &file, asset.size).await.map_err(|e| msg!("common.appUpdate.downloadFailed", detail = e))?;
+    let f2 = file.clone();
+    let got = tokio::task::spawn_blocking(move || ks_utility::sha256::sha256_file(&f2))
+        .await
+        .map_err(|e| msg!("common.appUpdate.downloadFailed", detail = e))?
+        .map_err(|e| msg!("common.appUpdate.downloadFailed", detail = e))?;
+    if !ks_utility::sha256::sha256_matches(&got, &asset.sha256) {
+        let _ = std::fs::remove_file(&file);
+        return Err(msg!("common.appUpdate.damaged"));
+    }
+    Ok(file)
 }
 
 async fn fetch_text(url: &str, repo: &Repo) -> Result<String, String> {
@@ -205,7 +316,6 @@ async fn download(url: &str, to: &Path, size: u64) -> Result<(), String> {
     Ok(())
 }
 
-
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -217,6 +327,26 @@ fn repo() -> Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    include!("updates_test.rs");
+
+    // issue: FG-028
+    #[test]
+    fn only_a_download_can_be_installed_and_a_changed_file_is_never_opened() {
+        let dir = std::env::temp_dir().join(format!("ksforge-ready-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let updater = Updater::new("0.5.0".into(), &dir, false);
+        assert_eq!(rt.block_on(updater.install(false)), Err(msg!("common.appUpdate.none")), "nothing downloaded");
+        assert_eq!(rt.block_on(updater.download()), Err(msg!("common.appUpdate.none")), "nothing found");
+        // Changed after the download was checked, while the question stood open.
+        let installer = dir.join("ks-forge-v0.6.0.txt");
+        std::fs::write(&installer, b"other").unwrap();
+        *updater.ready.lock().unwrap() = Some((Files { installer, sha256: "a".repeat(64), signed: None }, "0.6.0".into()));
+        assert_eq!(rt.block_on(updater.install(false)), Err(msg!("common.appUpdate.damaged")));
+        assert_eq!(rt.block_on(updater.install(false)), Err(msg!("common.appUpdate.none")), "taken once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn release_json(names: &[&str]) -> String {
         let assets: Vec<String> = names

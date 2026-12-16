@@ -1,8 +1,8 @@
-# KS Forge
+# Agni Forge
 
 [हिन्दी गाइड (Hindi Guide)](README.hi.md)
 
-KS Forge is a fast, private, local-first terminal for macOS and Windows, part of [KS Labs](https://github.com/kslabs-apps). It combines GPU-rendered tabs and split panes with a virtualized Project Folder Tree, Quick File Preview, automated parameterized workflows, intelligent local autocomplete, and interactive command blocks. Completely free: no ads, no analytics, no crash reporting, no account, and no cloud.
+Agni Forge is a fast, private, local-first terminal for macOS and Windows, part of [KS Labs](https://github.com/kslabs-apps). It combines GPU-rendered tabs and split panes with a virtualized Project Folder Tree, Quick File Preview, automated parameterized workflows, intelligent local autocomplete, and interactive command blocks. Completely free: no ads, no analytics, no crash reporting, no account, and no cloud.
 
 ## Platforms
 
@@ -29,29 +29,29 @@ Before installing, check your downloaded file against `SHA256SUMS` from the same
 
 ### macOS
 
-1. Open `ks-forge-v…-macos-arm64.dmg` and drag **KS Forge** into **Applications**.
+1. Open `ks-forge-v…-macos-arm64.dmg` and drag **Agni Forge** into **Applications**.
 2. Because macOS builds are currently unsigned, macOS Gatekeeper may warn on first launch ("Apple could not verify…"):
-   - Open **System Settings › Privacy & Security**, scroll down, click **Open Anyway** next to KS Forge, and confirm **Open**.
-   - Alternatively, right-click **KS Forge** in Applications, choose **Open**, and click **Open** in the dialog.
+   - Open **System Settings › Privacy & Security**, scroll down, click **Open Anyway** next to Agni Forge, and confirm **Open**.
+   - Alternatively, right-click **Agni Forge** in Applications, choose **Open**, and click **Open** in the dialog.
 
 ### Windows
 
 1. Run `ks-forge-v…-windows-x64-setup.exe` (per-user installer; no administrator rights needed).
 2. Because Windows builds are currently unsigned, Windows SmartScreen may show "Windows protected your PC":
    - Click **More info**, verify the file matches `SHA256SUMS`, and click **Run anyway**.
-3. The installer adds **Open in KS Forge** to File Explorer's right-click menu for folders and drives.
+3. The installer adds **Open in Agni Forge** to File Explorer's right-click menu for folders and drives.
 
 ## First-time setup
 
-- **Automatic shell profiles:** KS Forge detects installed shells automatically (`zsh`, `bash`, `fish` on macOS; PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, and WSL on Windows) and picks your default shell.
-- **Non-invasive shell integration:** Shell integration is enabled by default so new tabs open in the current folder, prompt markers power command blocks, and autocomplete stays synced with your prompt. KS Forge never edits your `~/.zshrc`, `~/.bashrc`, `config.fish`, or PowerShell profile.
+- **Automatic shell profiles:** Agni Forge detects installed shells automatically (`zsh`, `bash`, `fish` on macOS; PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, and WSL on Windows) and picks your default shell.
+- **Non-invasive shell integration:** Shell integration is enabled by default so new tabs open in the current folder, prompt markers power command blocks, and autocomplete stays synced with your prompt. Agni Forge never edits your `~/.zshrc`, `~/.bashrc`, `config.fish`, or PowerShell profile.
 - **Open a project folder:** Press `⌘B` (macOS) or `Ctrl+Shift+B` (Windows) to open the Project Folder Tree. By default it follows the active terminal's repository root; click the pin icon or the folder name to lock or switch projects.
 
 ## Using it
 
 - **Tabs and split panes:** Open tabs (`⌘T` / `Ctrl+Shift+T`), split right or down (`⌘D` / `Alt+Shift+Plus`), zoom a pane, drag tabs to reorder, and broadcast typing to all panes in a tab (`⌥⌘B` / `Ctrl+Alt+B`). Reopen a closed tab with `⇧⌘T` / `Ctrl+Alt+T`.
 - **Project Folder Tree & Quick Preview:** Toggle the sidebar (`⌘B` / `Ctrl+Shift+B`), filter files across huge repositories with `.gitignore`-aware fuzzy search (`⇧⌘O` / `Ctrl+Shift+O`), click a file (or press `Space`) for syntax-tinted Quick Preview (text up to 1 MB, images, and binary metadata + SHA-256), drag any file or folder into a terminal pane to insert its quoted path, or click the hover `cd` action on a folder.
-- **Automated & Project Workflows:** Open the Workflows palette (`⇧⌘R` / `Ctrl+Shift+R`) to run saved and starter `{{param}}` templates with inline parameter inputs, live previews, and dynamic git branch suggestions. KS Forge also auto-discovers project workflows from `package.json`, `Cargo.toml`, `Makefile`, `Justfile`, and `.ksforge/workflows.json` (repo-local workflows require your explicit trust confirmation before running).
+- **Automated & Project Workflows:** Open the Workflows palette (`⇧⌘R` / `Ctrl+Shift+R`) to run saved and starter `{{param}}` templates with inline parameter inputs, live previews, and dynamic git branch suggestions. Agni Forge also auto-discovers project workflows from `package.json`, `Cargo.toml`, `Makefile`, `Justfile`, and `.ksforge/workflows.json` (repo-local workflows require your explicit trust confirmation before running).
 - **Intelligent Autocomplete & Command Composer:** Type at your normal shell prompt to see translucent inline ghost suggestions (`→` accepts) and a cursor-anchored popup (`Ctrl+Space`; `Tab` stays native shell completion by default). Press `⌘I` / `Ctrl+Shift+I` for the multi-line Command Composer.
 - **Command Blocks, Diagnostics & Multi-Pane Search:** Each command shows its exit status and duration with one-click Copy Output, Re-run, and Save as Workflow. `Cmd+Click` / `Ctrl+Click` compiler `file:line:col` paths to jump straight into Quick Preview at that line, jump between failed commands (`⇧⌘↑` / `⇧⌘↓`), or search across all open panes (`⇧⌘F` / `Ctrl+Alt+F`).
 - **Command Palette & Workspaces:** Press `⇧⌘P` / `Ctrl+Shift+P` for every action, workflow, history entry, theme, profile, and saved workspace.
@@ -68,10 +68,10 @@ Open **Settings** (`⌘,` / `Ctrl+,`) or edit `settings.json` directly (external
 
 ## Privacy
 
-KS Forge is 100% local-first:
+Agni Forge is 100% local-first:
 
 - **Zero tracking:** No analytics, no telemetry, no crash reporting, and no ads.
-- **Network:** The only network connection KS Forge makes is the optional update check against GitHub Releases (and downloading an update only when you click Install). Terminal output, command history, workflows, and files never leave your computer.
+- **Network:** The only network connection Agni Forge makes is the optional update check against GitHub Releases (and downloading an update only when you click Install). Terminal output, command history, workflows, and files never leave your computer.
 - **Local data locations:**
   - **macOS:** `~/Library/Application Support/com.ks.forge/` (`settings.json`, `workflows.json`, `workspaces.json`, `session.json`, `history.jsonl`).
   - **Windows:** `%APPDATA%\com.ks.forge\` (config) and `%LOCALAPPDATA%\com.ks.forge\` (session, history, shell integration scripts).
@@ -82,20 +82,20 @@ KS Forge is 100% local-first:
 - **macOS says the app cannot be opened / verified:** Open **System Settings › Privacy & Security** and click **Open Anyway** (see Download and install above).
 - **Windows SmartScreen warning:** Click **More info › Run anyway** after verifying `SHA256SUMS`.
 - **Ligatures or font not showing:** Ensure the font is installed on your system, check the font name in **Settings › Appearance**, and make sure **Font ligatures** is turned on.
-- **Settings file syntax error:** KS Forge keeps your last valid settings and shows a banner; click **Open settings file** to fix the JSON or **Save the fixed file** when prompted.
+- **Settings file syntax error:** Agni Forge keeps your last valid settings and shows a banner; click **Open settings file** to fix the JSON or **Save the fixed file** when prompted.
 - **Shell integration conflicts with a custom prompt:** You can turn off shell integration per profile in **Settings › Profiles**.
 
 ## Uninstall
 
 ### macOS
 
-1. Quit KS Forge and drag **KS Forge.app** from **Applications** to the Trash.
+1. Quit Agni Forge and drag **Agni Forge.app** from **Applications** to the Trash.
 2. To remove saved settings, workflows, and history as well, delete:
    `~/Library/Application Support/com.ks.forge/`
 
 ### Windows
 
-1. Open **Windows Settings › Apps › Installed apps**, select **KS Forge**, and click **Uninstall** (this also removes File Explorer's "Open in KS Forge" menu entry).
+1. Open **Windows Settings › Apps › Installed apps**, select **Agni Forge**, and click **Uninstall** (this also removes File Explorer's "Open in Agni Forge" menu entry).
 2. To remove saved settings, workflows, and history as well, delete:
    `%APPDATA%\com.ks.forge\` and `%LOCALAPPDATA%\com.ks.forge\`
 

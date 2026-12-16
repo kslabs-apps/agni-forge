@@ -3,7 +3,7 @@ type: Plan
 title: First version plan
 description: The plan for the suite's modern terminal for macOS and Windows: name, stack with reasons, the first version's features, what waits for later, languages, updates, packaging and the release steps.
 tags: [plan, terminal, stack, tauri, rust, pty, conpty, xterm, release]
-status: approved by the owner on 2026-11-24 (name KS Forge, Rust/Tauri stack); v0.1.0 built
+status: approved by the owner on 2026-11-24 (as KS Forge, Rust/Tauri stack); v0.1.0 built
 ---
 
 # First version plan
@@ -14,7 +14,7 @@ The reference terminals (Wave Terminal, Warp, the "terminal stack" article) are 
 
 ## 1. Name
 
-**KS Forge**, chosen by the owner on 2026-11-24: repository `ks-forge`, bundle identifier and package root `com.ks.forge`. A forge is where tools are made and shaped: a power tool you shape to your own hands.
+**Agni Forge**, since 2026-12-16; up to 0.5.0 **KS Forge**, chosen by the owner on 2026-11-24. Only what people see changed ([Releasing](release.md#the-change-of-name)). Repository `ks-forge` (on GitHub `agni-forge`), bundle identifier and package root `com.ks.forge`. A forge is where tools are made and shaped: a power tool you shape to your own hands.
 
 ## 2. Stack (owner's decision: needs an exception to the Kotlin rule)
 
@@ -75,7 +75,21 @@ The interface is in English and Hindi through `ks-utility` (its `specs/languages
 
 ## 6. App updates
 
-Through `ks-utility`'s shared app-update helpers (Rust `ks_utility::app_update`, as `ks-download-manager` does): the "App updates" section in settings with the shared `common.appUpdate.*` texts, the daily automatic check (on by default, a switch turns it off, the shared privacy note beside it), SHA-256 check of the download, then the dmg is opened (macOS) or the installer started and the app quit (Windows). This check is the app's one network request.
+Through `ks-utility`'s shared app-update helpers (Rust `ks_utility::app_update`, as `ks-download-manager` does): the "App updates" section in settings with the shared `common.appUpdate.*` texts, the daily automatic check (on by default, a switch turns it off, the shared privacy note beside it), SHA-256 check of the download, then the installer is started and the app quits (Windows), or the app is replaced in place (macOS, below). This check is the app's one network request.
+
+**macOS, in place (`FG-026`):** Rust (`updates.rs`) downloads the disk image, `SHA256SUMS` and `SHA256SUMS.sig` listed in that release, each checked against GitHub's digest, and calls ks-utility's `app_update::install::install_retrying` with `Trust::suite("com.ks.forge", <running version>)` (ks-utility [Signed updates](https://github.com/kslabs-apps/ks-utility/blob/main/specs/app-update.md#signed-updates)). What the app does with the answer:
+
+| Answer | Interface | The app |
+|---|---|---|
+| Installing | `common.appUpdate.installing` | saves the session and quits after `INSTALL_QUIT_AFTER_MS`; the new version opens by itself |
+| Handed to the system (no signature, a read-only or translocated copy, …), or a release without `SHA256SUMS` | `common.appUpdate.openedMacCloses` | saves and quits after `MAC_QUIT_AFTER_MS`; the person drags the app |
+| Refused (signature, checksum, another app, not newer) | `common.appUpdate.refused` | stays open; nothing was changed |
+| Refused because this file was put back before | `update.previouslyFailed`, and the button reads **Retry** | stays open; Retry installs it again |
+| An error, or a listed file that cannot be fetched | the error | stays open |
+
+**A running command (`FG-028`):** when a program runs in any terminal of any window (the rule of quitting by hand, `pty_busy_any`, whatever the setting "Ask before closing" says), **Download and install** and **Retry** first ask "Quit and update?", with **Cancel** focused. A look that fails counts as a running command, so it asks too. The app looks once more after the download and asks again if one runs then; Cancel there installs nothing and says so (`update.notInstalled`). That second look is before the install, not right before the quit: from `install_retrying` on, ks-utility's swap script waits for the app to quit and cannot be called off. So Rust has two commands, `update_download` and `update_install`. The same on macOS and Windows.
+
+A new version must show that it started: `confirm::on_start()` at process start and `confirm::confirm_startup()` once the first window is up (`startup_confirmed`). Without the second within 60 seconds the previous version is put back.
 
 ## 7. Layout
 
@@ -87,11 +101,11 @@ The suite's platform folders all exist: `tv/google-tv/`, `mobile/android/`, `mob
 - Versions come from the tag (`tauri build --config '{"version":"X.Y.Z"}'`); `Cargo.toml` keeps the `0.0.0` placeholder the Tauri CLI needs.
 - **Release workflow:** `ks-utility`'s shared release workflow is for the Kotlin apps only (Gradle modules), and `ks-download-manager` keeps its own. Recommendation: this app's `release.yml` follows the release cycle and `ks-download-manager`'s shape for the first release (tag on `main`, rehearsal by manual run, read-only build jobs on `macos-15` and `windows-2025`, one publish job, attestations, pinned actions). Then, as a separate ks-utility change, the shared steps move into a `tauri-app-release.yml` there that both Tauri apps call.
 - **Signing, said plainly:** the suite key (`ks-release`) is an Android key and cannot sign a dmg or a Windows installer. Like every suite desktop build today, the first release is **not** Developer-ID-signed or notarised (first open on macOS: System Settings › Privacy & Security › Open Anyway) and **not** Authenticode-signed (SmartScreen: More info › Run anyway). Real signing needs an Apple Developer ID and a Windows code-signing certificate, which only the owner can buy. The suite rule "a new repository: signing first" still applies: the owner sets the four secrets when the repository is created.
-- CI on every push to `dev`: Rust tests and clippy, TypeScript build and tests, language check, on macOS and Windows, with the unsigned Windows installer kept as an artifact for testing.
+- CI on every pull request and push to `main`: Rust tests and clippy, TypeScript build and tests, language check, on Windows (macOS only when started by hand, and in the release workflow), with the unsigned Windows installer kept as an artifact for testing.
 
 ## 9. Steps
 
-1. **Owner:** pick the name *(done: KS Forge)* and approve this plan and the stack exception *(done, 2026-11-24)*.
+1. **Owner:** pick the name *(done: KS Forge, then Agni Forge)* and approve this plan and the stack exception *(done, 2026-11-24)*.
 2. Rename the folder *(done)*, create the GitHub repository *(done)*, the owner sets the four signing secrets *(waiting)*; add the app to the workspace `.gitignore`, `CLAUDE.md`, `specs/platform-folders.md`, `specs/testing.md` and `specs/conventions.md`.
 3. Scaffold on `dev`: platform folders, Tauri app in `shared/`, ks-utility pinned, CLAUDE.md, graphify setup, CI. *(done)*
 4. PTY core (Rust) with tests; one terminal in one window, on macOS. *(done)*

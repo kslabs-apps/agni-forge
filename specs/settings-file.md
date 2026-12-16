@@ -35,7 +35,7 @@ One `settings.json`, in the app's config folder: `~/Library/Application Support/
 | `copyOnSelect` | `false` | |
 | `confirmPaste` | `true` | ask before pasting several lines or `sudo` |
 | `confirmClose` | `true` | ask before closing a running program (macOS can tell; Windows cannot) |
-| `confirmTypedDeletes` | `false` | also ask (Cancel, Move to Trash / Recycle Bin, Delete permanently) before running a typed `rm -r`, `rmdir`, `del`, `rd` or `Remove-Item` on a folder; deletes KS Forge suggests after a split path are always confirmed |
+| `confirmTypedDeletes` | `false` | also ask (Cancel, Move to Trash / Recycle Bin, Delete permanently) before running a typed `rm -r`, `rmdir`, `del`, `rd` or `Remove-Item` on a folder; deletes Agni Forge suggests after a split path are always confirmed |
 | `fullDiskAccessTipSeen` | `false` | macOS: the one-time Full Disk Access tip in Settings was dismissed |
 | `rightClickPaste` | Windows `true`, macOS `false` | right-click copies a selection or pastes; off shows a menu |
 | `optionAsMeta` | `"none"` | macOS: `none`, `left`, `right` or `both` Option keys act as Meta (v0.1.0's `optionIsMeta: true` reads as `both`) |

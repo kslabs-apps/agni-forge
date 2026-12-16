@@ -3,7 +3,7 @@
 # app, whose designated requirement is the app's identifier and the certificate (never a cdhash),
 # so macOS keeps its privacy grants (Full Disk Access, folder access) across updates.
 #
-#   scripts/mac/sign-app.sh "<path>/KS Forge.app" [identity]
+#   scripts/mac/sign-app.sh "<path>/Agni Forge.app" [identity]
 #
 # identity: the certificate's SHA-1 (from scripts/mac/import-cert.sh) or "-" for an ad hoc
 # signature (the default; the grants then do not survive an update). Hardened runtime, no

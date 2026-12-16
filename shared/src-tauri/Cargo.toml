@@ -2,7 +2,7 @@
 name = "ks-forge"
 # Placeholder. Release builds take the version from the git tag (CLAUDE.md).
 version = "0.0.0"
-description = "KS Forge"
+description = "Agni Forge"
 authors = ["Kumar Sumit"]
 license = "MIT"
 edition = "2024"
@@ -13,14 +13,21 @@ edition = "2024"
 name = "ks_forge_lib"
 crate-type = ["rlib"]
 
+[features]
+# The built-in self-test (specs/self-test.md): only a DEV build turns it on
+# (`npm run tauri build -- --config src-tauri/tauri.dev.conf.json --features ks-selftest`).
+ks-selftest = ["ks-utility/ks-selftest"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # macos-private-api: transparent windows for the background blur (plan-per-platform 2.1).
 tauri = { version = "2", features = ["macos-private-api"] }
-# First-party shared utilities (KS-Suite), pinned to one tag; see CLAUDE.md.
-ks-utility = { git = "https://github.com/kumasumit/ks-utility", tag = "v0.31.2" }
+# First-party shared utilities (KS-Suite), pinned to one commit, the same as in package.json; see
+# CLAUDE.md. `signed-update` checks a release's Ed25519 signature before a Mac update replaces the
+# app (specs/dependencies.md). Never `ks-selftest` here: see [features].
+ks-utility = { git = "https://github.com/kslabs-apps/ks-utility", tag = "v0.32.0", features = ["signed-update"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # PTY on macOS, ConPTY on Windows, behind one API (specs/dependencies.md).

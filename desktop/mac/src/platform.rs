@@ -5,7 +5,7 @@
 //! - The menu bar, built from the interface's labels (English or Hindi) and the user's own
 //!   shortcuts, so a rebound key never fights a menu.
 //! - The Dock menu (New Window, New Tab, each profile).
-//! - Finder: the "New KS Forge Tab/Window Here" services; folders opened with the app or
+//! - Finder: the "New Agni Forge Tab/Window Here" services; folders opened with the app or
 //!   dropped on its Dock icon arrive as `RunEvent::Opened` (Info.plist declares folders).
 //! - Secure Keyboard Entry, VoiceOver detection, the background blur effect.
 
@@ -124,8 +124,8 @@ pub fn build_menu(handle: &AppHandle, text: &HashMap<String, MenuText>, secure: 
     let label = |id: &str, fallback: &str| text.get(id).map(|t| t.label.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| fallback.to_string());
 
     let secure_item = CheckMenuItemBuilder::with_id("secureKeyboardEntry", label("menu.secureKeyboardEntry", "Secure Keyboard Entry")).checked(secure).build(handle)?;
-    let app_menu = SubmenuBuilder::new(handle, "KS Forge")
-        .item(&PredefinedMenuItem::about(handle, Some(&label("menu.about", "About KS Forge")), Some(AboutMetadata::default()))?)
+    let app_menu = SubmenuBuilder::new(handle, "Agni Forge")
+        .item(&PredefinedMenuItem::about(handle, Some(&label("menu.about", "About Agni Forge")), Some(AboutMetadata::default()))?)
         .separator()
         .item(&item("openSettings", "Settings…")?)
         .separator()
@@ -133,11 +133,11 @@ pub fn build_menu(handle: &AppHandle, text: &HashMap<String, MenuText>, secure: 
         .separator()
         .item(&PredefinedMenuItem::services(handle, Some(&label("menu.services", "Services")))?)
         .separator()
-        .item(&PredefinedMenuItem::hide(handle, Some(&label("menu.hide", "Hide KS Forge")))?)
+        .item(&PredefinedMenuItem::hide(handle, Some(&label("menu.hide", "Hide Agni Forge")))?)
         .item(&PredefinedMenuItem::hide_others(handle, Some(&label("menu.hideOthers", "Hide Others")))?)
         .item(&PredefinedMenuItem::show_all(handle, Some(&label("menu.showAll", "Show All")))?)
         .separator()
-        .item(&item("quit", "Quit KS Forge")?)
+        .item(&item("quit", "Quit Agni Forge")?)
         .build()?;
     let shell = SubmenuBuilder::new(handle, label("menu.shell", "Shell"))
         .item(&item("newTab", "New Tab")?)
@@ -242,7 +242,7 @@ define_class!(
             }
         }
 
-        /// Finder service "New KS Forge Tab Here" (Info.plist `NSServices`).
+        /// Finder service "New Agni Forge Tab Here" (Info.plist `NSServices`).
         #[unsafe(method(newTabHere:userData:error:))]
         fn new_tab_here(&self, pboard: &NSPasteboard, _data: Option<&NSString>, _error: *mut *mut NSString) {
             for path in pasteboard_paths(pboard) {
@@ -250,7 +250,7 @@ define_class!(
             }
         }
 
-        /// Finder service "New KS Forge Window Here".
+        /// Finder service "New Agni Forge Window Here".
         #[unsafe(method(newWindowHere:userData:error:))]
         fn new_window_here(&self, pboard: &NSPasteboard, _data: Option<&NSString>, _error: *mut *mut NSString) {
             for path in pasteboard_paths(pboard) {
@@ -356,6 +356,7 @@ fn rebuild_dock_menu(mtm: MainThreadMarker) {
 }
 
 /// For the self-test: the Dock menu and the services provider are in place.
+#[cfg(feature = "ks-selftest")]
 pub fn self_check() -> String {
     let Some(mtm) = MainThreadMarker::new() else { return "dock=? (not main thread)".into() };
     let app = NSApplication::sharedApplication(mtm);

@@ -29,7 +29,7 @@ on:
         type: choice
         options: [all, mac, windows]
       production-commit:
-        description: "Production rehearsal: full commit SHA on dev or main (empty: DEV build)."
+        description: "Production rehearsal: full commit SHA on main (empty: DEV build)."
         required: false
         default: ""
         type: string
@@ -47,7 +47,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-check.yml@main
+    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-check.yml@release
     with:
       version: ${{ inputs.version }}
       platform: ${{ inputs.platform || 'all' }}
@@ -56,17 +56,35 @@ jobs:
       ci-workflow: "ci.yml"
       set-version: node scripts/set-version.mjs "$KS_TAG"
 
+  # The owner's first approval of a production run (release or production rehearsal);
+  # passes at once in a DEV build.
+  approve:
+    needs: version
+    permissions:
+      contents: read
+    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-approve.yml@release
+    with:
+      variant: ${{ needs.version.outputs.variant }}
+      platform: ${{ needs.version.outputs.platform }}
+    secrets: inherit
+
   mac:
     needs: version
     if: needs.version.outputs.platform != 'windows'
-    runs-on: macos-15
+    runs-on: ${{ vars.KS_MAC_RUNNER || 'macos-15' }}
+    environment: ${{ needs.version.outputs.rehearsal != 'true' && 'production' || '' }}
     permissions:
       contents: read
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
     env:
       KSF_TAG: ${{ needs.version.outputs.tag }}
-      KSF_APP: shared/src-tauri/target/release/bundle/macos/KS Forge${{ needs.version.outputs.variant == 'dev' && ' DEV' || '' }}.app
+      KSF_APP: shared/src-tauri/target/release/bundle/macos/Agni Forge${{ needs.version.outputs.variant == 'dev' && ' DEV' || '' }}.app
       KSF_DMG: ${{ needs.version.outputs.dev-version && format('ks-forge-dev-{0}', needs.version.outputs.dev-version) || format('ks-forge-v{0}', needs.version.outputs.version) }}-macos-arm64.dmg
-      KSF_CONFIG: ${{ needs.version.outputs.variant == 'dev' && '--config src-tauri/tauri.dev.conf.json' || '' }}
+      # A DEV build holds the self-test (specs/self-test.md); a production build never does.
+      KSF_CONFIG: ${{ needs.version.outputs.variant == 'dev' && '--config src-tauri/tauri.dev.conf.json --features ks-selftest' || '' }}
+      # The DEV build of the same commit, whose self-test must pass before anything is drafted.
+      KSF_SELFTEST_DMG: ${{ needs.version.outputs.variant != 'dev' && format('release-dev/ks-forge-dev-{0}-macos-arm64.dmg', needs.version.outputs.version) || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,7 +102,7 @@ jobs:
           echo "CARGO_PROFILE_RELEASE_LTO=off" >> "$GITHUB_ENV"
           echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
       - name: Cargo caches (DEV)
-        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@main
+        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@release
         with:
           variant: ${{ needs.version.outputs.variant }}
           workspaces: shared/src-tauri -> target
@@ -93,7 +111,8 @@ jobs:
         run: npm ci
       # Before the version is written: the release-script tests copy the unversioned files.
       - name: Tests
-        if: needs.version.outputs.variant != 'dev' || needs.version.outputs.ci-passed != 'true'
+        # A push's CI has no Mac job, so a green CI only counts here when its macOS job ran.
+        if: needs.version.outputs.variant != 'dev' || needs.version.outputs.ci-passed-mac != 'true'
         run: |
           (cd shared && npm test && npm run test:lang)
           node --test scripts/test/
@@ -125,14 +144,16 @@ jobs:
       - name: Remove the temporary keychain
         if: always()
         run: sh scripts/mac/remove-keychain.sh
-      - name: The app has the version and runs (self-test)
+      - name: No self-test in the production app
+        if: needs.version.outputs.variant != 'dev'
+        run: node scripts/check-no-selftest.mjs shared/dist "$KSF_APP/Contents/MacOS/ks-forge"
+      - name: The app has the version
         env:
           V: ${{ needs.version.outputs.version }}
         run: |
           got=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$KSF_APP/Contents/Info.plist")
           [ "$got" = "$V" ] || { echo "::error::app version $got, expected $V"; exit 1; }
           codesign --verify --deep --strict "$KSF_APP"
-          node scripts/selftest.mjs "$KSF_APP/Contents/MacOS/ks-forge"
       - name: Make the disk image
         run: |
           mkdir -p release
@@ -143,21 +164,50 @@ jobs:
           compression-level: 0
           path: release/
           if-no-files-found: error
+      # Not uploaded, and never signed with the suite's certificate.
+      - name: Build the DEV app of the same commit, with the self-test
+        if: needs.version.outputs.variant != 'dev'
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          (cd shared && npm run tauri build -- --bundles app --config src-tauri/tauri.dev.conf.json --features ks-selftest)
+          mkdir -p release-dev
+          sh desktop/mac/make-dmg.sh "shared/src-tauri/target/release/bundle/macos/Agni Forge DEV.app" "$KSF_SELFTEST_DMG"
+      # Version and identity, install, start and clean exit of the file to release, then the DEV
+      # build's self-test (ks-utility specs/release-workflow.md): publish needs no second Mac.
+      - name: Verify the disk image, and the self-test
+        id: verify
+        uses: kslabs-apps/ks-utility/.github/actions/verify-installer@release
+        with:
+          file: release/${{ env.KSF_DMG }}
+          tag: ${{ needs.version.outputs.tag }}
+          version: ${{ needs.version.outputs.version }}
+          variant: ${{ needs.version.outputs.variant }}
+          self-test-app: ks-forge
+          self-test-file: ${{ env.KSF_SELFTEST_DMG }}
+          self-test-timeout: "300"
+          renamed-from: "KS Forge"
 
   windows:
-    needs: version
-    if: needs.version.outputs.platform != 'mac'
+    needs: [version, approve]
+    if: ${{ !cancelled() && needs.approve.result == 'success' && needs.version.outputs.platform != 'mac' }}
     runs-on: windows-2025
     permissions:
       contents: read
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
     defaults:
       run:
         shell: bash
     env:
       KSF_TAG: ${{ needs.version.outputs.tag }}
       KSF_SETUP: ${{ needs.version.outputs.dev-version && format('ks-forge-dev-{0}', needs.version.outputs.dev-version) || format('ks-forge-v{0}', needs.version.outputs.version) }}-windows-x64-setup.exe
-      KSF_CONFIG: ${{ needs.version.outputs.variant == 'dev' && '--config src-tauri/tauri.dev.conf.json' || '' }}
-      KSF_NAME: ${{ needs.version.outputs.variant == 'dev' && 'KS Forge DEV' || 'KS Forge' }}
+      # A DEV build holds the self-test (specs/self-test.md); a production build never does.
+      KSF_CONFIG: ${{ needs.version.outputs.variant == 'dev' && '--config src-tauri/tauri.dev.conf.json --features ks-selftest' || '' }}
+      # The DEV build of the same commit, whose self-test must pass before anything is drafted.
+      KSF_SELFTEST_SETUP: ${{ needs.version.outputs.variant != 'dev' && format('release-dev/ks-forge-dev-{0}-windows-x64-setup.exe', needs.version.outputs.version) || '' }}
+      KSF_NAME: ${{ needs.version.outputs.variant == 'dev' && 'Agni Forge DEV' || 'Agni Forge' }}
       KSF_REGKEY: ${{ needs.version.outputs.variant == 'dev' && 'KSForgeDev' || 'KSForge' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,7 +226,7 @@ jobs:
           echo "CARGO_PROFILE_RELEASE_LTO=off" >> "$GITHUB_ENV"
           echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
       - name: Cargo caches (DEV)
-        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@main
+        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@release
         with:
           variant: ${{ needs.version.outputs.variant }}
           workspaces: shared/src-tauri -> target
@@ -194,13 +244,17 @@ jobs:
       - name: Build the installer
         working-directory: shared
         run: npm run tauri build -- --bundles nsis $KSF_CONFIG
+      - name: No self-test in the production app
+        if: needs.version.outputs.variant != 'dev'
+        run: node scripts/check-no-selftest.mjs shared/dist shared/src-tauri/target/release/ks-forge.exe
       - name: Name it
         run: |
           mkdir -p release
           set -- shared/src-tauri/target/release/bundle/nsis/*-setup.exe
           [ $# -eq 1 ] && [ -f "$1" ] || { echo "::error::expected one installer, found: $*"; exit 1; }
           cp "$1" "release/$KSF_SETUP"
-      - name: Install, self-test, uninstall
+      # What verify-installer does not look at: the Explorer entry, and that the uninstaller takes it away.
+      - name: Install, File Explorer's menu, uninstall
         run: sh desktop/windows/test-installer.sh "release/$KSF_SETUP" "$KSF_NAME" "$KSF_REGKEY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -208,19 +262,45 @@ jobs:
           compression-level: 0
           path: release/
           if-no-files-found: error
+      # Not uploaded.
+      - name: Build the DEV installer of the same commit, with the self-test
+        if: needs.version.outputs.variant != 'dev'
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          rm -rf shared/src-tauri/target/release/bundle/nsis
+          (cd shared && npm run tauri build -- --bundles nsis --config src-tauri/tauri.dev.conf.json --features ks-selftest)
+          mkdir -p release-dev
+          set -- shared/src-tauri/target/release/bundle/nsis/*-setup.exe
+          [ $# -eq 1 ] && [ -f "$1" ] || { echo "::error::expected one DEV installer, found: $*"; exit 1; }
+          cp "$1" "$KSF_SELFTEST_SETUP"
+      - name: Verify the installer, and the self-test
+        id: verify
+        uses: kslabs-apps/ks-utility/.github/actions/verify-installer@release
+        with:
+          file: release/${{ env.KSF_SETUP }}
+          tag: ${{ needs.version.outputs.tag }}
+          version: ${{ needs.version.outputs.version }}
+          variant: ${{ needs.version.outputs.variant }}
+          self-test-app: ks-forge
+          self-test-file: ${{ env.KSF_SELFTEST_SETUP }}
+          self-test-required: desktop/windows/selftest-required.json
+          # A first PowerShell start on a fresh runner can take a minute.
+          self-test-timeout: "420"
+          renamed-from: "KS Forge"
 
   # Attests every file (not in a rehearsal), checks they arrived unchanged and publishes:
   # a plain tag's release is marked latest, a platform tag's is not.
   publish:
-    needs: [version, mac, windows]
+    needs: [version, approve, mac, windows]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     permissions:
       contents: write
       id-token: write
       attestations: write
-    secrets:
-      KS_UPDATE_KEY: ${{ secrets.KS_UPDATE_KEY }}
-    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-publish.yml@main
+    secrets: inherit
+    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-publish.yml@release
     with:
       tag: ${{ needs.version.outputs.tag }}
       version: ${{ needs.version.outputs.version }}
@@ -228,10 +308,14 @@ jobs:
       rehearsal: ${{ needs.version.outputs.rehearsal }}
       production-commit: ${{ inputs.production-commit }}
       ks-utility: ${{ needs.version.outputs.ks-utility }}
+      renamed-from: "KS Forge"
+      # Checked in the build jobs themselves, so publish starts no Mac and no Windows runner.
+      verified: ${{ needs.mac.outputs.verified }}${{ needs.windows.outputs.verified }}
+      require-self-test: ${{ needs.version.outputs.variant == 'prod' }}
       # Windows is no longer a Beta (hands-on pass recorded in specs/progress.md).
       beta-platforms: ""
       files: >-
         ${{ needs.version.outputs.platform != 'windows' && format('{0}-macos-arm64.dmg', needs.version.outputs.dev-version && format('ks-forge-dev-{0}', needs.version.outputs.dev-version) || format('ks-forge-v{0}', needs.version.outputs.version)) || '' }}
         ${{ needs.version.outputs.platform != 'mac' && format('{0}-windows-x64-setup.exe', needs.version.outputs.dev-version && format('ks-forge-dev-{0}', needs.version.outputs.dev-version) || format('ks-forge-v{0}', needs.version.outputs.version)) || '' }}
-      title: KS Forge ${{ needs.version.outputs.heading }}
+      title: Agni Forge ${{ needs.version.outputs.heading }}
       notes: node scripts/release-notes.mjs "$KS_TAG" > notes.md

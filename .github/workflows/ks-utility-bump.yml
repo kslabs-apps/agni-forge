@@ -1,7 +1,8 @@
-# Moves KS Forge to ks-utility's newest tag the day it is released (ks-utility
-# specs/release-workflow.md, "Moving to the newest ks-utility"): checks out dev, moves the git
+# Moves Agni Forge to ks-utility's newest tag the day it is released (ks-utility
+# specs/release-workflow.md, "Moving to the newest ks-utility"): checks out main, moves the git
 # tag in shared/package.json and shared/src-tauri/Cargo.toml and both lock files, runs the
-# tests, and only when they pass commits "chore: move ks-utility to vX.Y.Z" to dev.
+# tests, and only when they pass pushes "chore: move ks-utility to vX.Y.Z" to the branch
+# feat/ks-utility and opens an issue with the link to its pull request. It never pushes to main.
 # When the tests fail nothing is pushed and an issue is opened.
 name: Move to the newest ks-utility
 
@@ -19,10 +20,12 @@ jobs:
     permissions:
       contents: write
       issues: write
-    uses: kslabs-apps/ks-utility/.github/workflows/ks-utility-bump.yml@main
+    uses: kslabs-apps/ks-utility/.github/workflows/ks-utility-bump.yml@release
     with:
       kind: tauri
-      # macOS: the PTY tests need a Unix PTY, and Cargo builds the macOS-only code.
-      runs-on: macos-15
+      # Linux has a Unix PTY too, and no schedule waits for a hosted Mac (D62). The code of macOS and
+      # Windows alone is compiled and tested by scripts/prepush.sh and by CI before a release.
+      runs-on: ubuntu-24.04
+      linux-packages: libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev zsh
       node-version: "26"
       test: cd shared && npm ci && npm test && npm run test:lang && cd src-tauri && cargo test --quiet

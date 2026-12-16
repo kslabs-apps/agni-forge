@@ -35,7 +35,7 @@ impl Windows {
             r.insert(label.clone(), request);
         }
         let mut b = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-            .title(app.config().product_name.clone().unwrap_or_else(|| "KS Forge".into()))
+            .title(app.config().product_name.clone().unwrap_or_else(|| "Agni Forge".into()))
             .min_inner_size(480.0, 300.0)
             // Shown at once: a window that was never on screen may not load its page. The dark
             // background (the default theme's) avoids a white flash before the page paints.
@@ -61,7 +61,12 @@ impl Windows {
                 b = b.position(p.x + OFFSET, p.y + OFFSET);
             }
         }
-        let win = crate::platform::window_builder(b).build()?;
+        let b = crate::platform::window_builder(b);
+        #[cfg(feature = "ks-selftest")]
+        let b = crate::selftest::window_builder(b);
+        let win = b.build()?;
+        #[cfg(feature = "ks-selftest")]
+        crate::selftest::window_made(&win)?;
         crate::platform::install_window_hooks(&win);
         Ok(label)
     }

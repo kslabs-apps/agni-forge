@@ -2,7 +2,7 @@
 # Makes the macOS disk image from the built (and signed) app, with an Applications link.
 # System tools only.
 #
-#   desktop/mac/make-dmg.sh "<path>/KS Forge.app" <output.dmg>
+#   desktop/mac/make-dmg.sh "<path>/Agni Forge.app" <output.dmg>
 set -eu
 APP=${1:?app bundle}
 DMG=${2:?output dmg}

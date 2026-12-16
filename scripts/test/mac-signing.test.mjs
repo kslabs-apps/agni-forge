@@ -183,7 +183,7 @@ test("a failed import still names the keychain (so it is deleted) and says nothi
 });
 
 function fakeApp() {
-  const app = join(mkdtempSync(join(tmpdir(), "ksf-app-")), "KS Forge.app");
+  const app = join(mkdtempSync(join(tmpdir(), "ksf-app-")), "Agni Forge.app");
   const c = join(app, "Contents");
   const fw = join(c, "Frameworks", "X.framework", "Versions", "A");
   mkdirSync(join(c, "MacOS"), { recursive: true });
@@ -281,8 +281,8 @@ test("the release workflow gives the secrets to one step, signs after the build,
   assert.equal(withSecrets.length, 1);
   assert.match(withSecrets[0], /scripts\/mac\/import-cert\.sh/);
   const at = (re) => steps.findIndex((st) => re.test(st));
-  const [build, imp, sign, verify, clean, selftest, dmg] = [/npm run tauri build/, /import-cert\.sh/, /sign-app\.sh/, /verify-signed\.sh/, /remove-keychain\.sh/, /selftest\.mjs/, /make-dmg\.sh/].map(at);
-  assert.ok(build >= 0 && build < imp && imp < sign && sign < verify && verify < clean && clean < selftest && selftest < dmg, "order");
+  const [build, imp, sign, verify, clean, version, dmg] = [/npm run tauri build/, /import-cert\.sh/, /sign-app\.sh/, /verify-signed\.sh/, /remove-keychain\.sh/, /CFBundleShortVersionString/, /make-dmg\.sh/].map(at);
+  assert.ok(build >= 0 && build < imp && imp < sign && sign < verify && verify < clean && clean < version && version < dmg, "order");
   assert.match(steps[clean], /if: always\(\)/);
   assert.ok(!/KS_MAC_CERT|secrets\./.test(steps[sign] + steps[verify] + steps[clean]), "only the import step has the secrets");
 });

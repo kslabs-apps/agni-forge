@@ -358,6 +358,55 @@ mod tests {
         assert_eq!(code, 3);
     }
 
+    // issue: FG-028
+    // Command Prompt has no shell integration (FG-024), so this rule alone tells an idle one from one
+    // that runs a command: closing, quitting and updating ask by it.
+    #[cfg(windows)]
+    #[test]
+    fn fg028_a_waiting_command_prompt_is_idle_and_one_that_runs_a_command_is_not() {
+        let ptys = Arc::new(Ptys::default());
+        let home = std::env::temp_dir();
+        let ctx = Context { home: &home, integration_dir: &home, version: "0.0.0" };
+        let spec = SpawnSpec { program: "cmd.exe".into(), shell_integration: true, cols: 120, rows: 24, ..Default::default() };
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let id = ptys
+            .spawn(
+                &spec,
+                &ctx,
+                move |b| {
+                    let _ = tx.send(b);
+                },
+                |_| {},
+            )
+            .expect("spawn");
+        let mut out = Vec::new();
+        let mut answered = false;
+        let mut until = |what: &str, done: &dyn Fn(&str, bool) -> bool| {
+            let end = std::time::Instant::now() + Duration::from_secs(30);
+            loop {
+                if let Ok(b) = rx.recv_timeout(Duration::from_millis(100)) {
+                    out.extend(b);
+                }
+                if !answered && out.windows(4).any(|w| w == b"\x1b[6n") {
+                    answered = true;
+                    let _ = ptys.write(id, b"\x1b[1;1R");
+                }
+                let text = String::from_utf8_lossy(&out).into_owned();
+                let busy = !ptys.busy(&[id]).is_empty();
+                if done(&text, busy) {
+                    return text;
+                }
+                assert!(std::time::Instant::now() < end, "{what}: busy {busy}, output {text:?}");
+            }
+        };
+        let text = until("an idle prompt", &|t, busy| t.contains('>') && !busy);
+        assert!(!text.contains("\x1b]133;"), "Command Prompt marks its prompt now: {text:?}");
+        ptys.write(id, b"ping -n 5 127.0.0.1 > NUL\r").unwrap();
+        until("a running command", &|_, busy| busy);
+        until("idle again", &|_, busy| !busy);
+        ptys.kill(id);
+    }
+
     #[test]
     fn a_missing_folder_starts_at_home() {
         let home = std::env::temp_dir();

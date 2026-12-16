@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "KS Forge",
+  "productName": "Agni Forge",
   "identifier": "com.ks.forge",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -35,6 +35,9 @@
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
+      },
+      "wix": {
+        "upgradeCode": "dbf3af0c-2fb2-5a71-ad1c-313e64ca13a5"
       },
       "nsis": {
         "installMode": "currentUser"

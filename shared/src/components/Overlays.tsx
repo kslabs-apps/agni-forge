@@ -490,7 +490,8 @@ export function Palette() {
 export function DialogView() {
   const { dialog } = useApp();
   const ok = useRef<HTMLButtonElement>(null);
-  useEffect(() => ok.current?.focus(), [dialog]);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => (dialog?.cancelFirst ? cancel : ok).current?.focus(), [dialog]);
   if (!dialog) return null;
   return (
     <div className="scrim" onMouseDown={() => dialog.resolve(false)}>
@@ -508,7 +509,7 @@ export function DialogView() {
         <p>{dialog.body}</p>
         {dialog.detail && <pre className="dialog-detail">{dialog.detail}</pre>}
         <div className="dialog-buttons">
-          <button className="button" onClick={() => dialog.resolve(false)}>
+          <button ref={cancel} className="button" onClick={() => dialog.resolve(false)}>
             {dialog.cancel ?? t("common.cancel")}
           </button>
           <button ref={ok} className={"button primary" + (dialog.danger ? " danger" : "")} onClick={() => dialog.resolve(true)}>

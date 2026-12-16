@@ -1,4 +1,4 @@
-# KS Forge shell integration (zsh): the user's own .zprofile.
+# Agni Forge shell integration (zsh): the user's own .zprofile.
 _ksf_zdotdir=$ZDOTDIR
 ZDOTDIR=$KSF_USER_ZDOTDIR
 [[ -r "$ZDOTDIR/.zprofile" ]] && source "$ZDOTDIR/.zprofile"

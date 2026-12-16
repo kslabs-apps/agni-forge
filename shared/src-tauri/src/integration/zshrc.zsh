@@ -1,6 +1,6 @@
-# KS Forge shell integration (zsh): the user's own .zshrc, then the marks KS Forge reads.
+# Agni Forge shell integration (zsh): the user's own .zshrc, then the marks Agni Forge reads.
 # From here on ZDOTDIR is the user's again, so zsh reads their .zlogin and child shells
-# behave as outside KS Forge.
+# behave as outside Agni Forge.
 ZDOTDIR=$KSF_USER_ZDOTDIR
 unset KSF_USER_ZDOTDIR
 [[ "$ZDOTDIR" == "$HOME" ]] && unset ZDOTDIR

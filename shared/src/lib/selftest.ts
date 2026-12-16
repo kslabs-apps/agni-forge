@@ -1,12 +1,13 @@
-// The self-test (KS_FORGE_SELFTEST=1): drives the real app in its real window, the way a
-// user would, and reports to Rust, which prints PASS or FAIL and exits. CI runs it on macOS
-// and Windows; it never touches the user's settings (Rust gives it a temporary folder).
+// The built-in self-test (specs/self-test.md; KS_SELFTEST=1 in a DEV build): drives the real app in its
+// real window, the way a user would, step by step, and reports each step to Rust, which writes the one
+// KS_SELFTEST line and exits. It never touches the person's own files (src-tauri/src/selftest/mod.rs).
+// A production build has none of this: main.tsx loads it only where `__KS_SELFTEST__` is true.
 
-import { invoke } from "@tauri-apps/api/core";
+import { getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { app } from "./app.ts";
 import { leaves, paneGeometryProblems, rowsFit, type Rect } from "./layout.ts";
-import { api, ipcStats } from "./tauri.ts";
-import { getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
+import { api } from "./tauri.ts";
+import { t } from "./i18n.ts";
 import { clampWindowBounds, parseLayout } from "./layoutStore.ts";
 import { extractDiagnosticLinks, resolveDiagnosticPath } from "./diagnostics.ts";
 import { failingBlockCommand, shellCheckCommand, sleeperCommand } from "./selftestCommands.ts";
@@ -14,26 +15,8 @@ import { webglPool } from "./webglPool.ts";
 import { buildCompletions } from "./completer.ts";
 import { fixSplitPathCommand, splitPathReadings } from "./spaceFix.ts";
 import { runDeleteSteps } from "./selftestDelete.ts";
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function until(what: string, ok: () => boolean | Promise<boolean>, ms = 15000): Promise<void> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await ok()) return;
-    await sleep(100);
-  }
-  throw new Error(`timed out: ${what}`);
-}
-
-function screenText(id: string): string {
-  const s = app.sessions.get(id);
-  if (!s) return "";
-  const b = s.term.buffer.active;
-  const lines: string[] = [];
-  for (let i = 0; i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? "");
-  return lines.join("\n");
-}
+import { languageSwitch, startFresh, themeSwitch, upgradeKept, windowSize } from "./selftestUniversal.ts";
+import { rust, screenText, sleep, step, StepError, until, type Begin } from "./selftestKit.ts";
 
 function box(el: Element): Rect {
   const r = el.getBoundingClientRect();
@@ -79,67 +62,97 @@ async function checkPaneLayout(what: string): Promise<void> {
   }
 }
 
-export async function runSelfTest(): Promise<void> {
-  if (!(await invoke<boolean>("selftest_enabled"))) return;
-  const steps: string[] = [];
-  let watched = "";
-  const step = (s: string) => {
-    steps.push(s);
-    void invoke("selftest_progress", { step: s }).catch(() => {});
-  };
-  void invoke("selftest_progress", { step: "interface started" }).catch(() => {});
-  try {
-    const info = await api.appInfo();
-    step(`platform=${info.platform} profiles=${app.state.settings.profiles.map((p) => p.id).join(",")}`);
+/** The pane on which a failure reports. */
+let watched = "";
 
-    // 1. The first tab's shell starts and runs a command.
-    const first = app.tab!;
-    const pane = first.active;
-    watched = pane;
+/** The start-up itself failed: that is the result. */
+export async function startFailed(e: unknown): Promise<void> {
+  if (await rust.begin()) await rust.finish(["start", new StepError("start", e).message]);
+}
+
+export async function runSelfTest(): Promise<void> {
+  // Only the first window tests; the ones it opens are ordinary windows.
+  const begin = await rust.begin();
+  if (!begin) return;
+  let failed: [string, string] | null = null;
+  try {
+    await steps(begin);
+  } catch (e) {
+    const s = app.sessions.get(watched);
+    // What the pane showed, to tell a slow shell from a missing prompt report.
+    const state = s ? ` | pty=${s.ptyId} exited=${s.exited} cwd=${s.cwd} profile=${s.profile.program} ${s.profile.args.join(" ")} | screen: ${screenText(watched).replace(/\n+$/, "").slice(-400)}` : "";
+    failed = [e instanceof StepError ? e.step : "start", `${e instanceof Error ? e.message : String(e)}${state}`];
+  }
+  // The settings and the session are written a moment after they change; after this nothing is.
+  await sleep(800);
+  await rust.finish(failed);
+}
+
+async function steps(begin: Begin): Promise<void> {
+  const info = await api.appInfo();
+  const windows = info.platform === "windows";
+
+  // U4 comes first: the app was started on what 0.5.0 left behind.
+  watched = app.tab!.active;
+  await step("upgrade", () => upgradeKept(begin, info.platform));
+  await startFresh();
+
+  const first = app.tab!;
+  const pane = first.active;
+  const session = () => app.sessions.get(pane)!;
+  watched = pane;
+
+  // 1. The first tab's shell starts and runs a command.
+  const initialRenderer = await step("shell-output", async () => {
     await until("shell started", () => app.sessions.get(pane)?.ptyId != null);
     // A first PowerShell start on a fresh Windows machine can take a while.
-    await until("first prompt", () => !!app.sessions.get(pane)!.cwd, 60000);
-    const firstPromptMs = await invoke<number>("app_uptime_ms");
-    const initialRenderer = app.sessions.get(pane)!.renderer;
-    step(`renderer=${initialRenderer}`);
-    const { line: cmd, want } = shellCheckCommand(info.platform === "windows");
+    await until("first prompt", () => !!session().cwd, 60000);
+    await rust.note(`platform=${info.platform} profiles=${app.state.settings.profiles.map((p) => p.id).join(",")} renderer=${session().renderer}`);
+    const { line: cmd, want } = shellCheckCommand(windows);
     await sleep(1500);
-    await api.write(app.sessions.get(pane)!.ptyId!, `${cmd}\r`);
+    await api.write(session().ptyId!, `${cmd}\r`);
     await until(`output ${want}`, () => screenText(pane).split("\n").some((l) => l.trim() === want));
-    step("shell output ok");
-    // Shell integration reports the folder (OSC 7) and marks the prompt (OSC 133).
-    await until("folder reported by shell integration", () => !!app.sessions.get(pane)!.cwd);
-    step(`folder=${app.sessions.get(pane)!.cwd}`);
-    step(`startup-to-prompt=${firstPromptMs}ms`);
-    if (info.platform !== "windows") {
-      // Output speed: a million lines through the PTY, the parser and the GPU renderer.
+    return session().renderer;
+  });
+  // Shell integration reports the folder (OSC 7) and marks the prompt (OSC 133).
+  await step("shell-folder", () => until("folder reported by shell integration", () => !!session().cwd && session().atPrompt));
+  // The window told Rust that it was drawn: what an update that was just installed waits for (FG-026).
+  await step("startup-confirmed", () => until("the start confirmed", rust.startupConfirmed, 5000));
+  if (!windows) {
+    // Output speed: a million lines through the PTY, the parser and the GPU renderer.
+    await step("million-lines", async () => {
       const t0 = performance.now();
-      await api.write(app.sessions.get(pane)!.ptyId!, "seq 1 1000000; echo ksforge-done\r");
+      await api.write(session().ptyId!, "seq 1 1000000; echo ksforge-done\r");
       await until("a million lines", () => screenText(pane).split("\n").some((l) => l.trim() === "ksforge-done"), 60000);
-      step(`million-lines=${Math.round(performance.now() - t0)}ms`);
-      app.sessions.get(pane)!.clear();
-    }
+      await rust.note(`million-lines=${Math.round(performance.now() - t0)}ms`);
+      session().clear();
+    });
+  }
 
-    // 2. Splits: right, then down, then moving focus and zooming.
+  // 2. Splits: right, then down, then moving focus and zooming.
+  await step("split-panes-fill", async () => {
     await checkPaneLayout("one pane");
     await app.run("splitRight");
     await until("second pane started", () => leaves(app.tab!.root).every((p) => app.sessions.get(p)?.ptyId != null));
     // FG-010: two panes side by side fill the content area edge to edge, each terminal fitted to its pane.
     await checkPaneLayout("split right");
-    step("two panes fill the content area");
+  });
+  const panes = await step("splits-focus-zoom", async () => {
     await app.run("splitDown");
-    const panes = leaves(app.tab!.root);
-    if (panes.length !== 3) throw new Error(`expected 3 panes, got ${panes.length}`);
-    await until("all panes started", () => panes.every((p) => app.sessions.get(p)?.ptyId != null));
+    const ids = leaves(app.tab!.root);
+    if (ids.length !== 3) throw new Error(`expected 3 panes, got ${ids.length}`);
+    await until("all panes started", () => ids.every((p) => app.sessions.get(p)?.ptyId != null));
     await app.run("focusLeft");
     if (app.tab!.active !== pane) throw new Error("focusLeft did not reach the first pane");
     await app.run("zoomPane");
     if (app.tab!.zoomed !== pane) throw new Error("zoom failed");
     await app.run("zoomPane");
     await checkPaneLayout("three panes");
-    step("splits, focus and zoom ok");
+    return ids;
+  });
 
-    // 3. Tabs: a second tab, switch back and forth, close it.
+  // 3. Tabs: a second tab, switch back and forth, close it.
+  await step("tabs", async () => {
     await app.run("newTab");
     if (app.state.tabs.length !== 2) throw new Error("new tab failed");
     const second = app.state.activeTab;
@@ -147,21 +160,23 @@ export async function runSelfTest(): Promise<void> {
     if (app.state.activeTab !== first.id) throw new Error("prevTab failed");
     await app.closeTab(second);
     if ((app.state.tabs.length as number) !== 1) throw new Error("close tab failed");
-    step("tabs ok");
+  });
 
-    // 4. Themes and settings: change the theme and font size; the file follows and the
-    //    terminal takes the new colours.
+  // 4. Themes and settings: change the theme and font size; the file follows and the
+  //    terminal takes the new colours.
+  await step("themes-settings", async () => {
     app.updateSettings({ followSystem: false, theme: "ember", fontSize: 15 });
     await until("settings written", async () => {
       const text = await api.readSettings();
       return !!text && JSON.parse(text).theme === "ember";
     });
-    const bg = app.sessions.get(pane)!.term.options.theme?.background;
+    const bg = session().term.options.theme?.background;
     if (bg !== "#1a1310") throw new Error(`theme not applied: ${bg}`);
-    if (app.sessions.get(pane)!.term.options.fontSize !== 15) throw new Error("font size not applied");
-    step("themes and settings ok");
+    if (session().term.options.fontSize !== 15) throw new Error("font size not applied");
+  });
 
-    // 5. Windows: a second window opens with its own tabs, and closes again.
+  // 5. Windows: a second window opens with its own tabs, and closes again.
+  await step("second-window", async () => {
     const before = (await getAllWebviewWindows()).length;
     const label = await api.newWindow();
     await until("second window", async () => (await getAllWebviewWindows()).length === before + 1);
@@ -169,49 +184,78 @@ export async function runSelfTest(): Promise<void> {
     await sleep(1500);
     await second2?.destroy();
     await until("second window closed", async () => (await getAllWebviewWindows()).length === before);
-    step("windows ok");
+  });
 
-    // 6. The layout saved for session restore reads back with every pane's profile and folder.
+  // 6. The layout saved for session restore reads back with every pane's profile and folder.
+  await step("session-layout", async () => {
     const saved = parseLayout(JSON.parse(JSON.stringify(app.layout())));
     if (!saved || saved.tabs.length !== app.state.tabs.length) throw new Error("layout did not read back");
-    if (saved.panes[pane]?.cwd !== app.sessions.get(pane)!.cwd) throw new Error("layout lost a folder");
-    step("session layout ok");
+    if (saved.panes[pane]?.cwd !== session().cwd) throw new Error("layout lost a folder");
+  });
 
-    // 7. The running-program check (macOS: foreground process group; Windows: the shell's
-    //    child processes), used before closing a pane.
-    const sleeper = `${sleeperCommand(info.platform === "windows")}\r`;
-    const ptyId = app.sessions.get(pane)!.ptyId!;
+  // 7. The running-program check (macOS: foreground process group; Windows: the shell's
+  //    child processes), used before closing a pane.
+  await step("running-program", async () => {
+    const sleeper = `${sleeperCommand(windows)}\r`;
+    const ptyId = session().ptyId!;
     await api.write(ptyId, sleeper);
     await until("running program seen", async () => (await api.busy([ptyId])).includes(ptyId), 10000);
     await until("program ended", async () => !(await api.busy([ptyId])).includes(ptyId), 20000);
-    step("running-program check ok");
+  });
 
-    // 8. This system's integrations: blur on and off, and the Dock menu (macOS) or the
-    //    jump list and process list (Windows).
+  // FG-028: an update asks before it stops a running command. Nothing can be installed here: no update
+  // was looked for, so going on ends at "no update found".
+  await step("update-question", async () => {
+    const dialog = () => document.querySelector<HTMLElement>(".dialog");
+    await app.installUpdate();
+    if (dialog()) throw new Error("asked although every terminal is idle");
+    const ptyId = session().ptyId!;
+    await api.write(ptyId, `${sleeperCommand(windows)}\r`);
+    await until("running program seen", async () => (await api.busy([ptyId])).includes(ptyId), 10000);
+    for (const answer of ["Escape", "cancel", "anyway"] as const) {
+      const done = app.installUpdate();
+      await until("the question", () => !!dialog());
+      const [cancel, anyway] = dialog()!.querySelectorAll<HTMLButtonElement>(".dialog-buttons button");
+      if (cancel.textContent !== t("common.cancel") || anyway.textContent !== t("update.busyOk")) throw new Error(`buttons ${cancel.textContent}, ${anyway.textContent}`);
+      if (document.activeElement !== cancel) throw new Error("Cancel does not have the focus");
+      if (answer === "Escape") cancel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else (answer === "cancel" ? cancel : anyway).click();
+      await until("the question closes", () => !dialog());
+      await done;
+      if (session().ptyId !== ptyId || app.updates.getState().phase === "downloading") throw new Error(`${answer}: something was started or stopped`);
+    }
+    await until("program ended", async () => !(await api.busy([ptyId])).includes(ptyId), 30000);
+  });
+
+  // 8. This system's integrations: blur on and off, and the Dock menu (macOS) or the
+  //    jump list and process list (Windows).
+  await step("platform-integration", async () => {
     await api.setBlur(true);
     await api.setBlur(false);
     const check = await (async () => {
       const end = Date.now() + 15000;
       let last = "";
       while (Date.now() < end) {
-        last = await api.platformCheck();
+        last = await rust.platform();
         if (!last.includes("pending")) break;
         await sleep(300);
       }
       return last;
     })();
     if (info.platform === "macos" && !check.includes("dock=true")) throw new Error(`Dock menu missing: ${check}`);
-    if (info.platform === "windows" && !(check.includes("jumplist=ok") && check.includes("processList=ok"))) throw new Error(`Windows integration: ${check}`);
-    step(`platform ${check}`);
+    if (windows && !(check.includes("jumplist=ok") && check.includes("processList=ok"))) throw new Error(`Windows integration: ${check}`);
+  });
 
-    // 9. Closing a pane gives its space back.
+  // 9. Closing a pane gives its space back.
+  await step("close-pane", async () => {
     await app.closePane(panes[2], true);
     if (leaves(app.tab!.root).length !== 2) throw new Error("close pane failed");
     await checkPaneLayout("after closing a pane");
-    step("close pane ok");
+  });
 
-    // 10. Project Folder Tree, Workflows, Autocomplete & History local IPC round-trip.
-    const cwd = app.sessions.get(pane)!.cwd;
+  // 10. Project Folder Tree, Workflows, Autocomplete & History local IPC round-trip.
+  await step("tree-workflows-autocomplete", async () => {
+    const { cwd } = session();
     const page = await api.treeListDir(cwd, false, 0, 50);
     if (!Array.isArray(page.entries)) throw new Error("treeListDir failed");
     app.toggleSidebar(true);
@@ -249,14 +293,16 @@ export async function runSelfTest(): Promise<void> {
     if (spaced.join("|") !== 'KS\\ Project/|"KS Project"/') throw new Error(`space completion wrong: ${spaced.join("|")}`);
     if (fixSplitPathCommand("cd KS Project", ["KS Project"], "posix") !== 'cd "KS Project"') throw new Error("split path fix wrong");
     if (splitPathReadings("rm KS Project", ["KS Project"], "posix")[0]?.command !== 'rm "KS Project"') throw new Error("delete readings wrong");
-    step("tree, workflows and autocomplete ok");
+  });
 
-    // 11. Command blocks: capture, auto-fold threshold, Copy/Collapse/Expand, error anchor jump,
-    //     diagnostic link line jump, session v1->v2 bounds clamp, and 10+ tab WebGL pooling.
-    const sess = app.sessions.get(pane)!;
+  // 11. Command blocks: capture, auto-fold threshold, Copy/Collapse/Expand, error anchor jump,
+  //     diagnostic link line jump, session v1->v2 bounds clamp, and 10+ tab WebGL pooling.
+  await step("blocks-diagnostics-webgl", async () => {
+    const sess = session();
+    const { cwd } = sess;
     app.updateSettings({ commandBlockFoldThreshold: 12 });
     const prevBlocks = sess.blocks.length;
-    const diagCmd = `${failingBlockCommand(info.platform === "windows", info.settingsPath)}\r`;
+    const diagCmd = `${failingBlockCommand(windows, info.settingsPath)}\r`;
     await api.write(sess.ptyId!, diagCmd);
     await until("failed folded command block", () => sess.blocks.length > prevBlocks);
     const blk = sess.blocks[sess.blocks.length - 1];
@@ -312,19 +358,16 @@ export async function runSelfTest(): Promise<void> {
     app.selectTab(first.id);
     await until("first tab active WebGL", () => app.session?.renderer === initialRenderer);
     app.updateSettings({ confirmClose: true, commandBlockFoldThreshold: 80 });
-    step("blocks, diagnostics, v2 bounds and 10+ tab WebGL pooling ok");
+  });
 
-    // 12. FG-018: the delete flow in the real app (drop-down, confirmation, Trash, paste gate, settings,
-    //     narrow pane, Hindi and light theme), every target inside Rust's sandbox folder.
-    app.selectTab(first.id);
-    await runDeleteSteps(step, info.platform);
+  // 12. The checks every app of the suite has.
+  app.selectTab(first.id);
+  await step("language", () => languageSwitch());
+  await step("theme", () => themeSwitch(pane));
+  await step("window-size", () => windowSize(pane, checkPaneLayout, info.platform));
 
-    await invoke("selftest_report", { ok: true, report: steps.join(" | ") });
-  } catch (e) {
-    // What the first pane showed, to tell a slow shell from a missing prompt report.
-    const screen = watched ? JSON.stringify(screenText(watched).replace(/\n+$/, "").slice(-600)) : "";
-    const s = watched ? app.sessions.get(watched) : undefined;
-    const state = s ? `ipc=${JSON.stringify(ipcStats)} pty=${s.ptyId} exited=${s.exited} cwd=${JSON.stringify(s.cwd)} profile=${s.profile.program} ${s.profile.args.join(" ")}` : "";
-    await invoke("selftest_report", { ok: false, report: `${steps.join(" | ")} | ERROR ${e instanceof Error ? e.message : String(e)} | ${state} | screen=${screen}` });
-  }
+  // 13. FG-018: the delete flow in the real app (drop-down, confirmation, Trash, paste gate, settings,
+  //     narrow pane, Hindi and light theme), every target inside Rust's sandbox folder.
+  app.selectTab(first.id);
+  await runDeleteSteps(begin.files, begin.id, info.platform);
 }

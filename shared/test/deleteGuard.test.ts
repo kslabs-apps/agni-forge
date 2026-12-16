@@ -109,7 +109,7 @@ test("FG-012 #2 an empty reading does not disarm: it is unclear, so the line is 
 });
 
 // issue: FG-012
-test("FG-012 #3 the exact line KS Forge typed is never let through unread, and prefixes are read", () => {
+test("FG-012 #3 the exact line Agni Forge typed is never let through unread, and prefixes are read", () => {
   const p = pane();
   p.gate.guard.arm("mystery-tool --wipe x", "/w");
   p.show("mystery-tool --wipe x");

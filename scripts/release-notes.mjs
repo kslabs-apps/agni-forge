@@ -29,7 +29,7 @@ export function notes(changelog, tag) {
   const mac = !tag.startsWith("windows-");
   const win = !tag.startsWith("mac-");
   const lines = [];
-  if (mac) lines.push(`- **macOS** (Apple silicon): open \`ks-forge-v${version}-macos-arm64.dmg\` and drag KS Forge into Applications. The app is not yet signed by Apple: the first time, open it, then allow it in System Settings › Privacy & Security › Open Anyway.`);
+  if (mac) lines.push(`- **macOS** (Apple silicon): open \`ks-forge-v${version}-macos-arm64.dmg\` and drag Agni Forge into Applications. The app is not yet signed by Apple: the first time, open it, then allow it in System Settings › Privacy & Security › Open Anyway.`);
   if (win) lines.push(`- **Windows** (x64, Windows 10 1809 or later): run \`ks-forge-v${version}-windows-x64-setup.exe\`. It installs for your user only, without admin rights. The installer is not yet signed: if SmartScreen asks, choose More info › Run anyway.`);
   return `${section(changelog, label)}
 

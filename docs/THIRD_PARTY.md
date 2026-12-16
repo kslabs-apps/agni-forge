@@ -1,6 +1,6 @@
 # Third-party software
 
-KS Forge uses these libraries directly. Each brings its own dependencies, under the same or similarly permissive licences (`cargo tree` and `npm ls` list them). No code, theme, icon or other asset is taken from another terminal.
+Agni Forge uses these libraries directly. Each brings its own dependencies, under the same or similarly permissive licences (`cargo tree` and `npm ls` list them). No code, theme, icon or other asset is taken from another terminal.
 
 ## Rust (`shared/src-tauri/Cargo.toml`)
 
@@ -20,6 +20,7 @@ KS Forge uses these libraries directly. Each brings its own dependencies, under 
 | notify | MIT OR Apache-2.0 | OS filesystem watching (FSEvents / ReadDirectoryChangesW) for config files and the Project Folder Tree |
 | ignore | MIT OR Unlicense | `.gitignore`-aware streaming file search for the Project Folder Tree |
 | ks-utility | MIT | KS-Suite's shared helpers (first-party) |
+| ed25519-dalek 2.2.0, with curve25519-dalek 4.1.3 (both BSD-3-Clause), curve25519-dalek-derive, ed25519, signature (MIT OR Apache-2.0), fiat-crypto (MIT OR Apache-2.0 OR BSD-1-Clause) | as listed | Through ks-utility's `signed-update` feature: checks the signature of a Mac update. Verification only |
 
 ## Interface (`shared/package.json`)
 

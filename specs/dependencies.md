@@ -19,6 +19,7 @@ The suite rule ([Dependencies](https://github.com/kumasumit/ks-suite/blob/main/s
 | arboard | The system clipboard from Rust on both systems (the web view cannot read the clipboard without asking) |
 | reqwest with rustls, tokio, futures-util | TLS must come from a maintained library; the same stack as ks-download-manager |
 | serde, serde_json | Already brought by Tauri |
+| ed25519-dalek, through ks-utility's `signed-update` feature | Checks the Ed25519 signature of a release's `SHA256SUMS` before a Mac update replaces the app (`FG-026`). Verification only, no features; signature code must come from a maintained library. Approved by the owner for the suite's Tauri apps on 2026-12-04 (ks-utility `specs/dependencies.md`) |
 | tauri-plugin-notification | "Command finished" notifications on both systems (owner's decision 3, 2026-11-25) |
 | tauri-plugin-single-instance (Windows) | A second launch (Explorer, jump list, shortcut) opens a tab in the running app (decision 3) |
 | windows (Windows) | Jump list (COM), process list for the running-program check, `ShellExecute` for administrator profiles, the screen-reader flag; already in the tree through Tauri |

@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measured with the self-test (`KS_FORGE_SELFTEST=1`, see CLAUDE.md) on a release build. Only numbers recorded here may be quoted.
+Measured with the self-test (`KS_SELFTEST=1`, see CLAUDE.md; its notes `startup-to-prompt` and `million-lines` on stderr) on a release build. Only numbers recorded here may be quoted.
 
 | Date | Version | Machine | Start-up to first prompt | 1,000,000 lines (`seq 1 1000000`) | App size |
 |---|---|---|---|---|---|

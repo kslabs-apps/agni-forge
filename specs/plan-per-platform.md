@@ -27,7 +27,7 @@ KS Forge targets macOS and Windows only (`tv/google-tv`, `mobile/*` stay empty).
 | Rendering | WebKit (WKWebView) + xterm.js WebGL | WebView2 (Chromium) + xterm.js WebGL; not measured on a real PC |
 | Start-up and speed | Measured: ~430 ms warm to first prompt, 1 M lines in ~3.2 s, app 8.5 MB, dmg 4.5 MB | Measured on CI only (9 s, shared VM, first start); installer 3.4 MB; WebView2 downloaded by the installer when missing |
 | Packaging | dmg, Apple silicon only, ad hoc signature, not notarised | NSIS per-user installer, x64 only, not Authenticode-signed; no ARM64 build |
-| Updates | ks-utility checker: opens the dmg | ks-utility checker: runs the installer and quits |
+| Updates | ks-utility checker: a signed update replaces the app in place (`FG-026`); otherwise opens the dmg | ks-utility checker: runs the installer and quits |
 | Version | One tag `vX.Y.Z` for both | Same |
 | Accessibility | Icon buttons labelled; xterm's screen reader mode **not on**; VoiceOver not tested; no "reduce motion" | Same labels; screen reader mode not on; Narrator and NVDA not tested; Windows high-contrast colours not followed |
 

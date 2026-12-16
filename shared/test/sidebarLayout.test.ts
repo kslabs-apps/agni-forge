@@ -30,3 +30,12 @@ test("sidebar stays docked at medium 601-840px widths and only overlays below 60
   assert.match(medium, /\.sidebar\s*\{\s*max-width:\s*38vw;/);
   assert.match(compact, /\.sidebar\s*\{[^}]*position:\s*absolute/);
 });
+
+// issue: FG-027
+test("the rules for small windows come after the rules they change", () => {
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const at = css.indexOf("@media (max-width: 840px)");
+  assert.ok(at > 0);
+  const after = css.slice(at).replace(/@media \(max-width: \d+px\) \{[\s\S]*?\n\}/g, "");
+  assert.equal(after.trim(), "", "nothing outside the size rules follows them");
+});
