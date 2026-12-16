@@ -1,0 +1,11 @@
+{
+  "name": "KS Forge",
+  "group": "desktop",
+  "icon": "terminal",
+  "platforms": ["macos", "windows"],
+  "stack": "Rust · Tauri · TypeScript",
+  "tagline": {
+    "en": "Fast, private terminal for macOS and Windows, with tabs, split panes, themes and profiles.",
+    "hi": "macOS और Windows के लिए तेज़ और प्राइवेट टर्मिनल, टैब, बंटी हुई स्क्रीन, थीम और प्रोफ़ाइल के साथ।"
+  }
+}

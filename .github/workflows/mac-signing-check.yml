@@ -1,0 +1,82 @@
+# Proves D52's signing on a real macOS runner without any real secret (specs/mac-signing.md): makes a
+# THROWAWAY certificate with scripts/mac/make-signing-cert.sh, imports it with scripts/mac/import-cert.sh,
+# signs a tiny app twice with different contents, and checks both have the same designated requirement
+# (the certificate, not a cdhash) and that the second satisfies the first's. Started by hand only.
+# Uses no repository secret; the throwaway certificate dies with the runner.
+name: Mac signing check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make a throwaway certificate (never leaves this runner)
+        run: |
+          D="$RUNNER_TEMP/ksc"
+          mkdir -p "$D"
+          openssl rand -hex 16 > "$D/backup-passphrase"
+          sh scripts/mac/make-signing-cert.sh --days 2 --out-dir "$D/out" --backup-dir "$D/backup" --passphrase-file "$D/backup-passphrase" > "$D/make.log"
+          sed -n '1,/^Done/p' "$D/make.log"
+          echo "::add-mask::$(cat "$D/out/ks-suite-mac-signing.password")"
+          echo "::add-mask::$(cat "$D/out/ks-suite-mac-signing.p12.base64")"
+      - name: Import it (the same script the release uses)
+        env:
+          KS_MAC_REQUIRE_CERT: "true"
+        run: |
+          D="$RUNNER_TEMP/ksc/out"
+          KS_MAC_CERT_P12_BASE64=$(cat "$D/ks-suite-mac-signing.p12.base64") \
+          KS_MAC_CERT_PASSWORD=$(cat "$D/ks-suite-mac-signing.password") \
+          sh scripts/mac/import-cert.sh
+      - name: Sign two different tiny apps and compare
+        run: |
+          set -eu
+          # Set by the step before through GITHUB_ENV, so it can only be read from here on.
+          [ "$KS_MAC_MODE" = "cert" ] || { echo "::error::expected cert mode, got '$KS_MAC_MODE'"; exit 1; }
+          mk() { # name, version, resource text
+            A="$RUNNER_TEMP/apps/$1/Tiny.app"
+            mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
+            cp /usr/bin/true "$A/Contents/MacOS/tiny"
+            printf '%s' "$3" > "$A/Contents/Resources/data.txt"
+            cat > "$A/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleIdentifier</key><string>com.ks.signingcheck</string>
+          <key>CFBundleExecutable</key><string>tiny</string>
+          <key>CFBundleShortVersionString</key><string>$2</string>
+          </dict></plist>
+          PLIST
+          }
+          mk a 1.0.0 "first"
+          mk b 2.0.0 "second, different contents"
+          A="$RUNNER_TEMP/apps/a/Tiny.app"; B="$RUNNER_TEMP/apps/b/Tiny.app"
+          for app in "$A" "$B"; do
+            sh scripts/mac/sign-app.sh "$app" "$KS_MAC_IDENTITY"
+            sh scripts/mac/verify-signed.sh "$app" "$KS_MAC_IDENTITY"
+          done
+          dr() { codesign -d -r- "$1" 2>&1 | sed -n 's/^\(# \)\{0,1\}designated => //p'; }
+          DA=$(dr "$A"); DB=$(dr "$B")
+          echo "A: $DA"; echo "B: $DB"
+          [ "$DA" = "$DB" ] || { echo "::error::the two builds have different designated requirements"; exit 1; }
+          ca=$(codesign -dvvv "$A" 2>&1 | sed -n 's/^CDHash=//p'); cb=$(codesign -dvvv "$B" 2>&1 | sed -n 's/^CDHash=//p')
+          [ -n "$ca" ] && [ "$ca" != "$cb" ] || { echo "::error::the builds should differ in cdhash"; exit 1; }
+          codesign --verify --strict -R "=$DA" "$B"
+          codesign --verify --strict -R "=$DB" "$A"
+          echo "Same designated requirement, different cdhash, each satisfies the other's." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the keychain and the trust
+        if: always()
+        run: |
+          sh scripts/mac/remove-keychain.sh
+          if security find-certificate -c "KS Suite Mac Signing" /Library/Keychains/System.keychain >/dev/null 2>&1; then
+            echo "::error::the throwaway certificate is still in the system keychain"; exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/ksc" "$RUNNER_TEMP/apps"

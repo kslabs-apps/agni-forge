@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "infoPlist": "../../desktop/mac/Info.plist",
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "../../desktop/mac/en.lproj/InfoPlist.strings",
+        "Resources/hi.lproj/InfoPlist.strings": "../../desktop/mac/hi.lproj/InfoPlist.strings"
+      }
+    }
+  }
+}

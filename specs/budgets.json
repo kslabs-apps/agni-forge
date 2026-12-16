@@ -1,0 +1,15 @@
+{
+  "baselineDate": "2026-11-24",
+  "baselineVersion": "v0.1.0-dev",
+  "macos": {
+    "appSizeBytes": 8912896,
+    "coldStartMs": 937,
+    "warmStartMs": 434,
+    "millionLinesMs": 3300,
+    "idleCpuPct": 1.0
+  },
+  "windows": {
+    "installerSizeBytes": 3565158,
+    "idleCpuPct": 1.0
+  }
+}

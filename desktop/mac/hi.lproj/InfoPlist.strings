@@ -1,0 +1,6 @@
+/* Folder-access purpose strings shown by macOS (Hindi). Same keys as Info.plist. */
+"NSDesktopFolderUsageDescription" = "KS Forge को आपके Desktop फ़ोल्डर की पहुंच चाहिए ताकि टर्मिनल वहां की फ़ाइलें देख सके, खोल सके और उन पर कमांड चला सके।";
+"NSDocumentsFolderUsageDescription" = "KS Forge को आपके Documents फ़ोल्डर की पहुंच चाहिए ताकि टर्मिनल वहां की फ़ाइलें देख सके, खोल सके और उन पर कमांड चला सके।";
+"NSDownloadsFolderUsageDescription" = "KS Forge को आपके Downloads फ़ोल्डर की पहुंच चाहिए ताकि टर्मिनल वहां की फ़ाइलें देख सके, खोल सके और उन पर कमांड चला सके।";
+"NSRemovableVolumesUsageDescription" = "KS Forge को बाहरी ड्राइव (जैसे USB ड्राइव और SD कार्ड) की फ़ाइलों की पहुंच चाहिए ताकि टर्मिनल वहां की फ़ाइलें देख सके, खोल सके और उन पर कमांड चला सके।";
+"NSNetworkVolumesUsageDescription" = "KS Forge को नेटवर्क ड्राइव की फ़ाइलों की पहुंच चाहिए ताकि टर्मिनल वहां की फ़ाइलें देख सके, खोल सके और उन पर कमांड चला सके।";
