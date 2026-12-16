@@ -7,6 +7,15 @@ tags: [plan, progress]
 
 # Progress
 
+## Self-test on the Windows runner: a Command Prompt has no prompt mark (2026-12-16 night, `dev`)
+
+- **Cause (`FG-030`):** step `upgrade` waited for the prompt mark of 0.5.0's restored Command Prompt, which never sends one (`FG-024`). The fault was in the self-test; closing and updating go by the shell's child processes and were right.
+- **Also made safe before it fails:** the theme step measures colours where their fade ends (it failed now and then when few frames were drawn), the size step waits for the new size, and the `command-prompt` step compares a wrapped line without its blanks and tries the update question there.
+- **Verified (macOS):** the Mac self-test twice (PASS, the focus never moved), Rust tests and clippy with and without `ks-selftest`, clippy for `x86_64-pc-windows-gnu`, web, script and language checks. The interface's steps also ran against a simulated Windows backend in a headless Chromium (throwaway, not in the repository): the old code fails there as on the runner, the new code passes. The PowerShell delete steps were not part of that.
+- **Not verified:** anything on a real Windows system, including the new Windows test of the idle rule in `pty.rs`.
+- **Open:** `FG-031`, an idle Git Bash tab counts as running a command.
+- **Next step:** one CI run of `dev` on `windows-2025`; if it passes, merge pull request 1.
+
 ## Rename, workflow alignment and privacy scrub verified (2026-12-16, `dev`)
 
 - **Display rename & Windows migration (`FG-029`):** verified **Agni Forge** / **Agni Forge DEV** across UI, locales, manifests, macOS `Info.plist`/strings, Rust updater (`updates.rs`), and specs, with `com.ks.forge` (`com.ks.forge.dev`), `ks-forge` binary, WiX upgrade code, and `KSForge` Explorer key preserved. Verified PROD-only `NSIS_HOOK_PREINSTALL` in `desktop/windows/hooks.nsh` (checks running `ks-forge.exe`, runs `$LOCALAPPDATA\KS Forge\uninstall.exe /S _?=$LOCALAPPDATA\KS Forge` only when registered and present there, never touches DEV or `com.ks.forge` data). Also verified `FG-028` (running-command prompt on update), `ARC-005` (`self-test.md`, `selftest-required.json`), and `FG-026` (signed Mac in-place update) are recorded cleanly.
