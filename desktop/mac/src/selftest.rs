@@ -67,10 +67,10 @@ pub fn stay_behind() {
     // `-activateIgnoringOtherApps:`, `v@:B`), and the app object exists: tao made it in `build`.
     unsafe {
         let class_ptr = std::ptr::from_ref(class).cast_mut();
-        let plain: extern "C-unwind" fn(*mut AnyObject, Sel) = no_activate;
-        let ignoring: extern "C-unwind" fn(*mut AnyObject, Sel, Bool) = no_activate_ignoring;
-        class_replaceMethod(class_ptr, sel!(activate), std::mem::transmute::<_, Imp>(plain), c"v@:".as_ptr());
-        class_replaceMethod(class_ptr, sel!(activateIgnoringOtherApps:), std::mem::transmute::<_, Imp>(ignoring), c"v@:B".as_ptr());
+        let plain = std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel), Imp>(no_activate);
+        let ignoring = std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel, Bool), Imp>(no_activate_ignoring);
+        class_replaceMethod(class_ptr, sel!(activate), plain, c"v@:".as_ptr());
+        class_replaceMethod(class_ptr, sel!(activateIgnoringOtherApps:), ignoring, c"v@:B".as_ptr());
         let app: *mut AnyObject = msg_send![class, sharedApplication];
         let _: Bool = msg_send![app, setActivationPolicy: PROHIBITED];
     }
