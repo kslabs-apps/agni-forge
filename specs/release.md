@@ -85,7 +85,7 @@ The owner's rule for every KS-Suite app since 2026-11-27 ([release cycle](https:
 
 ## Steps
 
-0. The ks-utility pin is on its newest tag: `.github/workflows/ks-utility-bump.yml` moves it the day a tag is out (tested, its own commit); the release check refuses an older pin and runs `ks-suite-check` before anything is built.
+0. The ks-utility pin is on its newest tag: `.github/workflows/ks-utility-bump.yml` moves it the day a tag is out (tested, on `feat/ks-utility`, for a pull request into `main`); the release check refuses an older pin and runs `ks-suite-check` before anything is built.
 
 1. On `main`: CI green (a push runs it on Windows only; for macOS start **CI** by hand, or leave it to the rehearsal, which then runs the Mac tests itself); date the version's CHANGELOG section; run **Release** by hand with the version (rehearsal) and check it is green.
 2. `git tag -a <tag> -m "<tag>"` on `main`, `git push origin <tag>`.

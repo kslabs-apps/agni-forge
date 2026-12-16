@@ -1,7 +1,8 @@
 # Moves Agni Forge to ks-utility's newest tag the day it is released (ks-utility
-# specs/release-workflow.md, "Moving to the newest ks-utility"): checks out dev, moves the git
+# specs/release-workflow.md, "Moving to the newest ks-utility"): checks out main, moves the git
 # tag in shared/package.json and shared/src-tauri/Cargo.toml and both lock files, runs the
-# tests, and only when they pass commits "chore: move ks-utility to vX.Y.Z" to dev.
+# tests, and only when they pass pushes "chore: move ks-utility to vX.Y.Z" to the branch
+# feat/ks-utility and opens an issue with the link to its pull request. It never pushes to main.
 # When the tests fail nothing is pushed and an issue is opened.
 name: Move to the newest ks-utility
 
