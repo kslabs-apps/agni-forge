@@ -9,7 +9,7 @@ export const PREVIOUSLY_FAILED = "update.previouslyFailed";
 export const NOT_INSTALLED = "update.notInstalled";
 
 export interface UpdateSteps {
-  /** Whether a command runs in any terminal of any window: the rule of quitting by hand. */
+  /** Whether a command runs in any terminal of any window. Let it fail: `mayQuit` then asks. */
   busy(): Promise<boolean>;
   /** The question "Quit and update?"; false: keep the app open. */
   ask(): Promise<boolean>;
@@ -17,9 +17,16 @@ export interface UpdateSteps {
   install(): Promise<string>;
 }
 
-/** Whether the app may quit for the update: nothing runs, or the person said so. */
+/** Whether the app may quit for the update: nothing runs, or the person said so. A look that failed
+ * proves nothing, so it asks too. */
 export async function mayQuit(steps: Pick<UpdateSteps, "busy" | "ask">): Promise<boolean> {
-  return !(await steps.busy()) || steps.ask();
+  let busy = true;
+  try {
+    busy = await steps.busy();
+  } catch {
+    // Unknown counts as running.
+  }
+  return !busy || steps.ask();
 }
 
 /**

@@ -65,11 +65,16 @@ test("FG-026 Retry's message exists in both languages", () => {
   }
 });
 
-/** "Download and install" as `App.installUpdate` runs it, with what it did in order. `running`: what each look at the terminals finds. */
-async function pressWithTerminals(running: boolean[], answers: boolean[]) {
+/** "Download and install" as `App.installUpdate` runs it, with what it did in order. `running`: what each look at the terminals finds; "failed": the look itself fails. */
+async function pressWithTerminals(running: (boolean | "failed")[], answers: boolean[]) {
   const did: string[] = [];
   const steps = {
-    busy: async () => (did.push("look"), running.shift()!),
+    busy: async () => {
+      did.push("look");
+      const found = running.shift()!;
+      if (found === "failed") throw new Error("pty_busy_any failed");
+      return found;
+    },
     ask: async () => (did.push("ask"), answers.shift()!),
     download: async () => void did.push("download"),
     install: async () => (did.push("install"), "installing"),
@@ -98,6 +103,15 @@ test("FG-028 'Quit & update anyway' goes on, and is asked again while the comman
 // issue: FG-028
 test("FG-028 a command started during the download asks; Cancel then installs nothing, keeps the app open and says so", async () => {
   assert.deepEqual(await pressWithTerminals([false, true], [false]), { did: ["look", "download", "look", "ask"], delay: null, note: NOT_INSTALLED });
+});
+
+// issue: FG-028
+test("FG-028 a look that fails counts as a running command, before and after the download", async () => {
+  assert.deepEqual(await pressWithTerminals(["failed"], [false]), { did: ["look", "ask"], delay: null, note: undefined });
+  assert.deepEqual(await pressWithTerminals([false, "failed"], [false]), { did: ["look", "download", "look", "ask"], delay: null, note: NOT_INSTALLED });
+  assert.deepEqual((await pressWithTerminals(["failed", "failed"], [true, true])).did, ["look", "ask", "download", "look", "ask", "install"]);
+  // The app hands the failure on instead of turning it into "nothing runs".
+  assert.match(readFileSync(new URL("../src/lib/app.ts", import.meta.url), "utf8"), /^ {4}busy: \(\) => api\.busyAny\(\),$/m);
 });
 
 // issue: FG-028

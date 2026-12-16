@@ -880,11 +880,8 @@ export class App {
     await getCurrentWindow().destroy();
   }
 
-  /** One rule for quitting by hand and for an update: a program runs in some window's terminal. */
-  private anyBusy = (): Promise<boolean> => api.busyAny().catch(() => false);
-
   private updateSteps: UpdateSteps = {
-    busy: this.anyBusy,
+    busy: () => api.busyAny(),
     ask: () => this.confirm({ title: t("update.busyTitle"), body: t("update.busyBody"), ok: t("update.busyOk"), danger: true, cancelFirst: true }),
     download: () => api.updateDownload(),
     install: () => api.updateInstall(this.retryUpdate),
@@ -902,7 +899,7 @@ export class App {
   }
 
   async quit(): Promise<void> {
-    if (this.state.settings.confirmClose && (await this.anyBusy())) {
+    if (this.state.settings.confirmClose && (await api.busyAny().catch(() => false))) {
       const ok = await this.confirm({ title: t("confirm.closeTitle"), body: t("confirm.quitBody"), ok: t("confirm.quitOk"), danger: true });
       if (!ok) return;
     }
