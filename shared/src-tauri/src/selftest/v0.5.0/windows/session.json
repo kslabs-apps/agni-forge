@@ -1,0 +1,70 @@
+[
+  {
+    "activeTab": 0,
+    "bounds": {
+      "fullscreen": false,
+      "height": 700,
+      "maximized": false,
+      "width": 1100,
+      "x": 120,
+      "y": 90
+    },
+    "panes": {
+      "pmj3k2a11": {
+        "cwd": "{home}\\My Project",
+        "profile": "powershell"
+      },
+      "pmj3k2a12": {
+        "cwd": "{home}\\My Project\\src",
+        "profile": "cmd"
+      },
+      "pmj3k2b13": {
+        "cwd": "{home}\\Notes",
+        "profile": "work"
+      }
+    },
+    "sidebar": {
+      "open": true,
+      "pinnedRoot": "{home}\\My Project",
+      "width": 300
+    },
+    "tabs": [
+      {
+        "active": "pmj3k2a12",
+        "color": "#7aa7ff",
+        "icon": "hammer",
+        "root": {
+          "children": [
+            {
+              "id": "pmj3k2a11",
+              "type": "leaf"
+            },
+            {
+              "id": "pmj3k2a12",
+              "type": "leaf"
+            }
+          ],
+          "direction": "row",
+          "id": "smj3k2a14",
+          "sizes": [
+            0.6,
+            0.4
+          ],
+          "type": "split"
+        },
+        "title": "Build"
+      },
+      {
+        "active": "pmj3k2b13",
+        "color": "",
+        "icon": "rocket",
+        "root": {
+          "id": "pmj3k2b13",
+          "type": "leaf"
+        },
+        "title": ""
+      }
+    ],
+    "version": 2
+  }
+]

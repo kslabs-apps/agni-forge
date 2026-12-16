@@ -1,10 +1,9 @@
 # CI on every push to dev (KS-Suite specs/release-cycle.md): tests, lint, the
-# language check, a build, and the app's self-test against the built app (tabs, splits, a real
-# shell, themes, settings), on Windows. A run by hand does the same on macOS too: no push waits
+# language check, a build of the DEV variant, and its self-test (specs/self-test.md), on Windows. A run by hand does the same on macOS too: no push waits
 # for a hosted Mac (D62); before a push the Mac tests run on the developer's Mac
 # (scripts/prepush.sh), and the release workflow runs them again. Windows also installs the installer
-# silently, self-tests the installed copy and uninstalls it; the unsigned installer is kept
-# as an artifact for testing on a Windows machine.
+# silently, self-tests the installed copy and uninstalls it; the unsigned DEV installer is kept
+# as an artifact for testing on a Windows machine (it installs next to the released app).
 # Runner images are named versions; actions are GitHub's own, pinned to a full commit SHA.
 name: CI
 
@@ -54,34 +53,39 @@ jobs:
         working-directory: shared
         run: |
           npm run build
+          node ../scripts/check-no-selftest.mjs dist
           npm test
           npm run test:lang
       - name: Release scripts
         run: node --test scripts/test/
       - name: Rust tests
         working-directory: shared/src-tauri
-        run: cargo test --quiet
+        run: |
+          cargo test --quiet
+          cargo test --quiet --features ks-selftest
       - name: Clippy
         working-directory: shared/src-tauri
-        run: cargo clippy --all-targets --quiet -- -D warnings
-      - name: Build the app (macOS)
+        run: |
+          cargo clippy --all-targets --quiet -- -D warnings
+          cargo clippy --all-targets --quiet --features ks-selftest -- -D warnings
+      - name: Build the DEV app (macOS)
         if: runner.os == 'macOS'
         working-directory: shared
-        run: npm run tauri build -- --bundles app
+        run: npm run tauri build -- --bundles app --config src-tauri/tauri.dev.conf.json --features ks-selftest
       - name: Self-test of the built app (macOS)
         if: runner.os == 'macOS'
-        run: node scripts/selftest.mjs "shared/src-tauri/target/release/bundle/macos/KS Forge.app/Contents/MacOS/ks-forge"
-      - name: Build the installer (Windows)
+        run: node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/src-tauri/target/release/bundle/macos/KS Forge DEV.app/Contents/MacOS/ks-forge" --app ks-forge --required selftest-required.json --timeout 300
+      - name: Build the DEV installer (Windows)
         if: runner.os == 'Windows'
         working-directory: shared
-        run: npm run tauri build -- --bundles nsis
+        run: npm run tauri build -- --bundles nsis --config src-tauri/tauri.dev.conf.json --features ks-selftest
       - name: Install, self-test, uninstall (Windows)
         if: runner.os == 'Windows'
         run: |
           set -- shared/src-tauri/target/release/bundle/nsis/*-setup.exe
           [ $# -eq 1 ] && [ -f "$1" ] || { echo "::error::expected one installer, found: $*"; exit 1; }
           mkdir -p out && cp "$1" out/ks-forge-dev-windows-x64-setup.exe
-          sh desktop/windows/test-installer.sh out/ks-forge-dev-windows-x64-setup.exe
+          sh desktop/windows/test-installer.sh out/ks-forge-dev-windows-x64-setup.exe "KS Forge DEV" KSForgeDev self-test
       - name: Keep the unsigned installer (Windows)
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

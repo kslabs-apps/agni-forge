@@ -61,7 +61,12 @@ impl Windows {
                 b = b.position(p.x + OFFSET, p.y + OFFSET);
             }
         }
-        let win = crate::platform::window_builder(b).build()?;
+        let b = crate::platform::window_builder(b);
+        #[cfg(feature = "ks-selftest")]
+        let b = crate::selftest::window_builder(b);
+        let win = b.build()?;
+        #[cfg(feature = "ks-selftest")]
+        crate::selftest::window_made(&win)?;
         crate::platform::install_window_hooks(&win);
         Ok(label)
     }

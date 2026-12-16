@@ -132,15 +132,6 @@ export interface PathCandidate {
   kind: "dir" | "file";
 }
 
-/** What arrived over the output channels, for the self-test's report. */
-export const ipcStats = { messages: 0, bytes: 0, firstType: "" };
-
-function describe(m: unknown): string {
-  if (m === null) return "null";
-  if (typeof m !== "object") return typeof m;
-  return Object.prototype.toString.call(m);
-}
-
 /** Raw channel data arrives as an ArrayBuffer in WebKit; other web views may hand a typed
  *  array, a plain array of numbers, or an object with numbered keys. */
 export function toBytes(m: unknown): Uint8Array {
@@ -158,11 +149,7 @@ export const api = {
   spawn(spec: SpawnSpec, onData: (bytes: Uint8Array) => void): Promise<number> {
     const output = new Channel<unknown>();
     output.onmessage = (m) => {
-      const bytes = toBytes(m);
-      ipcStats.messages++;
-      ipcStats.bytes += bytes.length;
-      if (!ipcStats.firstType) ipcStats.firstType = describe(m);
-      onData(bytes);
+      onData(toBytes(m));
     };
     return invoke<number>("pty_spawn", { spec, output });
   },
@@ -184,7 +171,6 @@ export const api = {
   runElevated: (profile: string) => invoke<boolean>("run_elevated", { profile }),
   setMaxButtonRect: (left: number, top: number, right: number, bottom: number) =>
     invoke<void>("window_max_button_rect", { left, top, right, bottom }),
-  platformCheck: () => invoke<string>("selftest_platform"),
   readSettings: () => invoke<string | null>("settings_read"),
   writeSettings: (text: string) => invoke<void>("settings_write", { text }),
   openSettingsFile: () => invoke<void>("settings_open_file"),
@@ -243,10 +229,6 @@ export const api = {
   openPrivacySettings: () => invoke<void>("open_privacy_settings"),
   deletePlan: (cwd: string, target: string) => invoke<DeletePlan>("delete_plan", { cwd, target }),
   deleteTrash: (cwd: string, target: string, kind: string) => invoke<void>("delete_trash", { cwd, target, kind }),
-  /** Self-test only (src-tauri/src/selftest_fs.rs): refused outside it. */
-  selftestSandbox: () => invoke<[string, string]>("selftest_sandbox"),
-  selftestPrepare: (entries: [string, "dir" | "file"][]) => invoke<void>("selftest_prepare", { entries }),
-  selftestExists: (rel: string) => invoke<boolean>("selftest_exists", { rel }),
   completePaths: (cwd: string, partial: string, dirsOnly = false, limit = 80) =>
     invoke<PathCandidate[]>("complete_paths", { cwd, partial, dirsOnly, limit }),
   completeCommands: () => invoke<string[]>("complete_commands"),

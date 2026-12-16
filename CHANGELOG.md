@@ -4,6 +4,7 @@ All notable changes to KS Forge. Versions follow [SemVer](https://semver.org/); 
 
 ## [Unreleased]
 
+- **Settings in a small window (FG-027):** the section list moves above the page, as it was meant to, and the Close button is always reachable.
 - **Mac updates install in place (FG-026):** **Download and install** now checks the release's signature, replaces KS Forge and opens it again with your windows and tabs, without the "Apple could not verify" warning or dragging the app. An update that cannot be verified is refused and the installed app stays as it is. If a new version does not start, the previous one comes back by itself, and **Retry** installs the update again when you want. Windows updates work as before.
 - **Updating to this version from 0.5.0 or older still shows the warning once,** because the old version runs that update. When macOS says it cannot verify KS Forge: choose **Done** (not Move to Bin), drag KS Forge from the disk image into Applications and choose Replace, open it, then click **Open Anyway** in System Settings > Privacy & Security. Later updates install in place.
 

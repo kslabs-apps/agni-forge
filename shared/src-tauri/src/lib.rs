@@ -13,7 +13,8 @@ mod integration;
 pub mod msg;
 mod pty;
 pub mod recipes;
-mod selftest_fs;
+#[cfg(feature = "ks-selftest")]
+mod selftest;
 mod session_store;
 mod settings;
 mod shells;
@@ -49,6 +50,7 @@ mod platform {
     pub fn trash_item(_path: &std::path::Path) -> Result<(), crate::msg::Msg> {
         Err(crate::msg!("error.trashUnavailable"))
     }
+    #[cfg(feature = "ks-selftest")]
     pub fn self_check() -> String {
         String::new()
     }
@@ -133,7 +135,9 @@ async fn shells_detect() -> Vec<shells::FoundShell> {
 }
 
 #[tauri::command]
-fn pty_spawn(handle: AppHandle, app: State<App>, spec: pty::SpawnSpec, output: Channel<InvokeResponseBody>) -> Result<u32, Msg> {
+fn pty_spawn(handle: AppHandle, app: State<App>, #[allow(unused_mut)] mut spec: pty::SpawnSpec, output: Channel<InvokeResponseBody>) -> Result<u32, Msg> {
+    #[cfg(feature = "ks-selftest")]
+    selftest::shell_env(&mut spec.env);
     let ctx = pty::Context { home: &app.home, integration_dir: &app.integration_dir, version: &app.version };
     app.ptys.spawn(
         &spec,
@@ -252,28 +256,12 @@ fn reveal_in_file_manager(path: String) -> Result<(), Msg> {
 
 // ----- Delete confirmation (D51) -----
 
-/// While the self-test runs, a delete or trash may only name something strictly inside the self-test's own
-/// sandbox folder (`selftest_fs.rs`, FG-018); with no sandbox yet it refuses everything. Never active otherwise.
-fn confine_in_selftest(cwd: &str, target: &str, home: &std::path::Path, trashing: bool) -> Result<(), Msg> {
-    if !selftest_enabled() {
-        return Ok(());
-    }
-    let root = selftest_fs::root().ok_or_else(|| msg!("error.deleteUnsafe"))?;
-    let path = delete::resolve(cwd, target, home)?;
-    if !selftest_fs::inside(&path, root) {
-        return Err(msg!("error.deleteUnsafe"));
-    }
-    if trashing && let Some(name) = path.file_name() {
-        selftest_fs::record_trashed(&name.to_string_lossy());
-    }
-    Ok(())
-}
-
 /// What deleting one named folder or file in `cwd` would remove (bounded count, off the interface thread).
 #[tauri::command]
 async fn delete_plan(app: State<'_, App>, cwd: String, target: String) -> Result<delete::DeletePlan, Msg> {
     let home = app.home.clone();
-    confine_in_selftest(&cwd, &target, &home, false)?;
+    #[cfg(feature = "ks-selftest")]
+    selftest::confine(&delete::resolve(&cwd, &target, &home)?, false)?;
     tauri::async_runtime::spawn_blocking(move || delete::plan(&cwd, &target, &home, delete::Limits::default(), cfg!(any(target_os = "macos", windows))))
         .await
         .map_err(|e| msg!("error.deleteFailed", detail = e))?
@@ -283,7 +271,8 @@ async fn delete_plan(app: State<'_, App>, cwd: String, target: String) -> Result
 #[tauri::command]
 async fn delete_trash(app: State<'_, App>, cwd: String, target: String, kind: String) -> Result<(), Msg> {
     let home = app.home.clone();
-    confine_in_selftest(&cwd, &target, &home, true)?;
+    #[cfg(feature = "ks-selftest")]
+    selftest::confine(&delete::resolve(&cwd, &target, &home)?, true)?;
     tauri::async_runtime::spawn_blocking(move || delete::trash_target(&cwd, &target, &kind, &home, platform::trash_item))
         .await
         .map_err(|e| msg!("error.deleteFailed", detail = e))?
@@ -354,16 +343,22 @@ async fn tree_read_preview(path: String) -> Result<fs_tree::FilePreview, Msg> {
 
 #[tauri::command]
 fn tree_create_entry(parent: String, name: String, is_dir: bool) -> Result<String, Msg> {
+    #[cfg(feature = "ks-selftest")]
+    selftest::confine(&std::path::Path::new(&parent).join(&name), false)?;
     fs_tree::create_entry(&parent, &name, is_dir)
 }
 
 #[tauri::command]
 fn tree_rename_entry(path: String, new_name: String) -> Result<String, Msg> {
+    #[cfg(feature = "ks-selftest")]
+    selftest::confine(std::path::Path::new(&path), false)?;
     fs_tree::rename_entry(&path, &new_name)
 }
 
 #[tauri::command]
 fn tree_delete_entry(path: String) -> Result<(), Msg> {
+    #[cfg(feature = "ks-selftest")]
+    selftest::confine(std::path::Path::new(&path), false)?;
     fs_tree::delete_entry(&path)
 }
 
@@ -511,15 +506,9 @@ async fn update_install(app: State<'_, App>, retry: bool) -> Result<&'static str
 #[tauri::command]
 fn startup_confirmed() {
     confirm::confirm_startup();
+    #[cfg(feature = "ks-selftest")]
+    selftest::startup_was_confirmed();
 }
-
-/// The self-test (KS_FORGE_SELFTEST=1, used on CI and in development): the interface drives
-/// tabs, splits, a shell, themes and settings in the real window, then reports here.
-#[tauri::command]
-fn selftest_enabled() -> bool {
-    std::env::var_os("KS_FORGE_SELFTEST").is_some()
-}
-
 
 /// Opens a tab for `request` in the window in front, or a new window when asked or when
 /// there is none (Dock menu, Finder, a second launch on Windows).
@@ -609,76 +598,6 @@ fn window_max_button_rect(window: tauri::WebviewWindow, left: f64, top: f64, rig
     platform::set_max_button_rect(&window, left, top, right, bottom);
 }
 
-/// For the self-test: this system's integrations are in place.
-#[tauri::command]
-fn selftest_platform() -> String {
-    platform::self_check()
-}
-
-/// For the self-test: its sandbox folder and the random id in every name in it.
-#[tauri::command]
-fn selftest_sandbox() -> Result<(String, String), Msg> {
-    selftest_fs::ensure()
-}
-
-/// For the self-test: makes folders (`dir`) and small files (`file`) inside the sandbox, by relative name.
-#[tauri::command]
-fn selftest_prepare(entries: Vec<(String, String)>) -> Result<(), Msg> {
-    for (rel, kind) in entries {
-        selftest_fs::make(&rel, &kind)?;
-    }
-    Ok(())
-}
-
-/// For the self-test: whether something is at this relative path in the sandbox.
-#[tauri::command]
-fn selftest_exists(rel: String) -> bool {
-    selftest_fs::exists(&rel)
-}
-
-/// The self-test's progress, appended to its result file, so a hang shows how far it got.
-#[tauri::command]
-fn selftest_progress(step: String) {
-    if !selftest_enabled() {
-        return;
-    }
-    if let Some(path) = std::env::var_os("KS_FORGE_SELFTEST_OUT") {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(f, "progress: {step}");
-        }
-    }
-}
-
-/// Milliseconds since the process started, for the self-test's start-up measurement.
-#[tauri::command]
-fn app_uptime_ms() -> u64 {
-    START.get().map_or(0, |t| t.elapsed().as_millis() as u64)
-}
-
-static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-
-#[tauri::command]
-fn selftest_report(handle: AppHandle, ok: bool, report: String) {
-    if !selftest_enabled() {
-        return;
-    }
-    // Remove the sandbox and what Move to Trash left in the macOS Trash; a leftover fails the run (FG-018).
-    handle.state::<App>().ptys.kill_all();
-    let (clean, cleaned) = selftest_fs::cleanup();
-    let ok = ok && clean;
-    let report = if cleaned.is_empty() { report } else { format!("{report} | cleanup: {cleaned}") };
-    let line = format!("KS_FORGE_SELFTEST {} {report}", if ok { "PASS" } else { "FAIL" });
-    println!("{line}");
-    // A Windows release build has no console, so the result also goes to a file if asked.
-    if let Some(path) = std::env::var_os("KS_FORGE_SELFTEST_OUT") {
-        let _ = std::fs::write(path, format!("{line}\n"));
-    }
-    let _ = std::fs::remove_dir_all(selftest_config_dir());
-    handle.exit(if ok { 0 } else { 1 });
-}
-
-
 /// "Reopen windows and tabs" (`restoreSession` in settings.json), on unless set to false.
 fn restore_enabled(settings_text: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(settings_text)
@@ -695,7 +614,7 @@ fn open_first_windows(handle: &AppHandle, restore: bool) {
     let mut requests = Vec::new();
     if let Some(r) = wins::request_from_args(&args) {
         requests.push(r);
-    } else if restore && !selftest_enabled() {
+    } else if restore {
         requests.extend(app.session.load().into_iter().map(|layout| wins::Request { layout: Some(layout), ..Default::default() }));
     }
     if requests.is_empty() {
@@ -708,25 +627,12 @@ fn open_first_windows(handle: &AppHandle, restore: bool) {
     }
 }
 
-/// The self-test's own settings and data folder (removed with the result).
-fn selftest_config_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("ks-forge-selftest-{}", std::process::id()))
-}
-
 pub fn run() {
-    let _ = START.set(std::time::Instant::now());
+    let context = tauri::generate_context!();
+    #[cfg(feature = "ks-selftest")]
+    selftest::start(&context.config().identifier, &context.package_info().version.to_string());
     // Tells the swap script of a Mac update that the new version runs (`startup_confirmed`).
     confirm::on_start();
-    // In the self-test a panic is its result: a Windows release build has no console.
-    if selftest_enabled() {
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            if let Some(path) = std::env::var_os("KS_FORGE_SELFTEST_OUT") {
-                let _ = std::fs::write(path, format!("KS_FORGE_SELFTEST FAIL panic: {info}\n"));
-            }
-            previous(info);
-        }));
-    }
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default();
     // Windows: a second launch (Explorer's "Open in KS Forge", the jump list, a shortcut)
@@ -739,15 +645,28 @@ pub fn run() {
             open_request(app, request, new_window);
         }));
     }
-    builder
+    // The self-test's window never takes the focus (D55).
+    #[cfg(all(feature = "ks-selftest", target_os = "macos"))]
+    if selftest::active() {
+        builder = builder.activate_ignoring_other_apps(false);
+    }
+    #[allow(unused_mut)]
+    let mut app = builder
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let handle = app.handle().clone();
-            // The self-test never touches the user's settings.
-            let config_dir = if selftest_enabled() { selftest_config_dir() } else { app.path().app_config_dir()? };
-            // Nor the user's session, history or updater files (FG-018): all of it in the temporary folder.
-            let data_dir = if selftest_enabled() { config_dir.join("data") } else { app.path().app_data_dir()? };
-            let home = app.path().home_dir()?;
+            // It has launched without coming to the front; from here on it may show windows.
+            #[cfg(all(feature = "ks-selftest", target_os = "macos"))]
+            if selftest::active() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+            #[allow(unused_mut)]
+            let (mut config_dir, mut data_dir, mut home) = (app.path().app_config_dir()?, app.path().app_data_dir()?, app.path().home_dir()?);
+            // The self-test never touches the person's settings, session, history or home folder (FG-018).
+            #[cfg(feature = "ks-selftest")]
+            if let (Some(c), Some(h)) = (selftest::config_dir(), selftest::home_dir()) {
+                (data_dir, config_dir, home) = (c.join("data"), c, h);
+            }
             let integration_dir = data_dir.join("shell-integration");
             if let Err(e) = integration::install(&integration_dir) {
                 eprintln!("could not write the shell integration scripts: {e}");
@@ -895,31 +814,50 @@ pub fn run() {
             window_set_blur,
             screen_reader_active,
             window_max_button_rect,
-            selftest_platform,
             run_elevated,
-            selftest_enabled,
-            selftest_report,
-            selftest_progress,
-            selftest_sandbox,
-            selftest_prepare,
-            selftest_exists,
-            app_uptime_ms,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_begin,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_uptime,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_progress,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_step,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_note,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_finish,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_prepare,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_exists,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_platform,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_startup_confirmed,
+            #[cfg(feature = "ks-selftest")]
+            selftest::selftest_resize,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building KS Forge")
-        .run(|app, event| match event {
-            tauri::RunEvent::Exit => app.state::<App>().ptys.kill_all(),
-            // Folders opened with KS Forge in Finder, or dropped on its Dock icon.
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::Opened { urls } => {
-                for url in urls {
-                    if let Ok(path) = url.to_file_path()
-                        && let Some(cwd) = folder_of(&path)
-                    {
-                        open_request(app, wins::Request { cwd: Some(cwd), ..Default::default() }, false);
-                    }
+        .build(context)
+        .expect("error while building KS Forge");
+    #[cfg(all(feature = "ks-selftest", target_os = "macos"))]
+    if selftest::active() {
+        app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+        selftest::stay_behind();
+    }
+    app.run(|app, event| match event {
+        tauri::RunEvent::Exit => app.state::<App>().ptys.kill_all(),
+        // Folders opened with KS Forge in Finder, or dropped on its Dock icon.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            for url in urls {
+                if let Ok(path) = url.to_file_path()
+                    && let Some(cwd) = folder_of(&path)
+                {
+                    open_request(app, wins::Request { cwd: Some(cwd), ..Default::default() }, false);
                 }
             }
-            _ => {}
-        });
+        }
+        _ => {}
+    });
 }

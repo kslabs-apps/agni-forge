@@ -8,8 +8,8 @@
  It stops a process only when its exact Path is that DEV exe, and never touches the production data folders
  (%APPDATA%\com.ks.forge, %LOCALAPPDATA%\com.ks.forge): it records a SHA-256 of each before and after and FAILs
  if either changed (close production KS Forge first: a running one changes its own files and fails this check).
- Runs KS_FORGE_SELFTEST=1 with KS_FORGE_SELFTEST_OUT inside $Work, waits up to 180 s, asserts
- `KS_FORGE_SELFTEST PASS`, and writes UTF-8 JSON {"runId":...,"result":"PASS|FAIL"} atomically via .tmp
+ Runs KS_SELFTEST=1 with KS_SELFTEST_OUT inside $Work, waits up to 420 s, asserts
+ `KS_SELFTEST ks-forge PASS`, and writes UTF-8 JSON {"runId":...,"result":"PASS|FAIL"} atomically via .tmp
  rename as the last line of -StatusFile.
 #>
 param(
@@ -126,23 +126,23 @@ try {
 
     if ($failed -eq 0) {
         $outFile = Join-Path $Work ("selftest-" + [Guid]::NewGuid().ToString('N') + '.txt')
-        $prevSelftest = $env:KS_FORGE_SELFTEST
-        $prevOut = $env:KS_FORGE_SELFTEST_OUT
+        $prevSelftest = $env:KS_SELFTEST
+        $prevOut = $env:KS_SELFTEST_OUT
         StopDevExe
         try {
-            $env:KS_FORGE_SELFTEST = '1'
-            $env:KS_FORGE_SELFTEST_OUT = $outFile
+            $env:KS_SELFTEST = '1'
+            $env:KS_SELFTEST_OUT = $outFile
             $proc = Start-Process -FilePath $DevExe -PassThru
-            $finished = $proc.WaitForExit(180000)
+            $finished = $proc.WaitForExit(420000)
             if (-not $finished) { StopDevExe }
-            Check 'KS_FORGE_SELFTEST completes within 180 s' {
-                if ($finished) { $true } else { 'selftest timed out after 180 s' }
+            Check 'KS_SELFTEST completes within 420 s' {
+                if ($finished) { $true } else { 'selftest timed out after 420 s' }
             }
-            Check 'KS_FORGE_SELFTEST reports PASS' {
+            Check 'KS_SELFTEST reports PASS' {
                 if (-not (Test-Path -LiteralPath $outFile)) { return 'no selftest output file written' }
                 $linesOut = Get-Content -LiteralPath $outFile -Encoding UTF8
-                $passLine = $linesOut | Where-Object { $_ -match '^KS_FORGE_SELFTEST ' } | Select-Object -First 1
-                if ($passLine -and $passLine.StartsWith('KS_FORGE_SELFTEST PASS')) {
+                $passLine = $linesOut | Where-Object { $_ -match '^KS_SELFTEST ks-forge ' } | Select-Object -First 1
+                if ($passLine -and $passLine.StartsWith('KS_SELFTEST ks-forge PASS ')) {
                     Log "INFO  $passLine"
                     $true
                 } else {
@@ -150,8 +150,8 @@ try {
                 }
             }
         } finally {
-            $env:KS_FORGE_SELFTEST = $prevSelftest
-            $env:KS_FORGE_SELFTEST_OUT = $prevOut
+            $env:KS_SELFTEST = $prevSelftest
+            $env:KS_SELFTEST_OUT = $prevOut
             StopDevExe
             Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
         }

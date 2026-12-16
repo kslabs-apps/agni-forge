@@ -356,6 +356,7 @@ fn rebuild_dock_menu(mtm: MainThreadMarker) {
 }
 
 /// For the self-test: the Dock menu and the services provider are in place.
+#[cfg(feature = "ks-selftest")]
 pub fn self_check() -> String {
     let Some(mtm) = MainThreadMarker::new() else { return "dock=? (not main thread)".into() };
     let app = NSApplication::sharedApplication(mtm);

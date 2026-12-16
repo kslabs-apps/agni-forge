@@ -25,6 +25,13 @@ test("a workflow that a push or pull request starts asks for a Mac only when run
   assert.match(triggers(read("ci.yml")), /^  workflow_dispatch:/m);
 });
 
+test("nothing on a schedule asks for a Mac", () => {
+  for (const name of readdirSync(folder).filter((f) => f.endsWith(".yml"))) {
+    const text = read(name);
+    if (/^  schedule:/m.test(triggers(text))) assert.doesNotMatch(text, /macos-|KS_MAC_RUNNER/, name);
+  }
+});
+
 test("a DEV build skips its Mac tests only after a CI run that had a macOS job", () => {
   const [mac, windows] = read("release.yml").split("\n  mac:\n")[1].split("\n  windows:\n");
   assert.match(mac, /ci-passed-mac != 'true'/);

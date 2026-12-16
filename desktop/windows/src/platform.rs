@@ -403,6 +403,7 @@ pub fn reveal_in_file_manager(path: &std::path::Path) -> std::io::Result<()> {
 
 /// For the self-test: the jump list was written, and the process list can be read (this
 /// app's own process has children: the WebView2 helpers).
+#[cfg(feature = "ks-selftest")]
 pub fn self_check() -> String {
     let jump = JUMP_LIST.lock().map(|s| s.clone()).unwrap_or_default();
     let own = children_of(std::process::id()).len();

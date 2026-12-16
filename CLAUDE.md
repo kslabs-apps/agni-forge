@@ -21,10 +21,11 @@ node --test scripts/test/                # release scripts
 cd shared/src-tauri && cargo test        # Rust tests
 cd shared/src-tauri && cargo clippy --all-targets -- -D warnings
 cd shared && npm run tauri build -- --bundles app      # macOS .app (nsis on Windows)
-node scripts/selftest.mjs "shared/src-tauri/target/release/bundle/macos/KS Forge.app/Contents/MacOS/ks-forge"   # self-test
+cd shared && npm run tauri build -- --bundles app --config src-tauri/tauri.dev.conf.json --features ks-selftest   # DEV app with the self-test
+node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/src-tauri/target/release/bundle/macos/KS Forge DEV.app/Contents/MacOS/ks-forge" --app ks-forge --required selftest-required.json
 ```
 
-The self-test drives the real app (a shell, splits, tabs, themes, settings) and prints `KS_FORGE_SELFTEST PASS|FAIL ...`, with start-up and output-speed numbers; it uses a temporary settings folder. CI runs it on the installed Windows copy, and on macOS when CI is started by hand.
+The self-test ([Built-in self-test](specs/self-test.md)) drives the real DEV app (upgrade from 0.5.0, a shell, splits, tabs, themes, both languages, window sizes, deletes) in temporary folders, behind all other windows, and prints `KS_SELFTEST ks-forge PASS|FAIL ...`. Production builds hold none of it. CI runs it on the installed Windows copy, and on macOS when CI is started by hand.
 
 ## Specs
 - All specs for this project live in `specs/` in the repository root, as an Open Knowledge Format (OKF) v0.2 bundle. Never create spec files anywhere else. Start at `specs/index.md`.
@@ -38,7 +39,7 @@ The self-test drives the real app (a shell, splits, tabs, themes, settings) and 
 - The window's colours come from the active terminal theme (`--bg`, `--fg`, `--accent` in `shared/src/styles.css`).
 
 ## Shared code (`ks-utility`)
-- Pinned to one tag (`v0.27.0`), the same in `shared/package.json` (`git+https://github.com/kumasumit/ks-utility.git#<tag>`) and `shared/src-tauri/Cargo.toml` (`tag = "<tag>"`). Used for: translator and language check, app-update decisions and the signed in-place Mac update (Rust, feature `signed-update`), SHA-256, atomic writes, `formatBytes`.
+- Pinned to one version, the same in `shared/package.json` (`git+https://github.com/kslabs-apps/ks-utility.git#<tag or commit>`) and `shared/src-tauri/Cargo.toml` (`tag = "<tag>"`, or `rev` for a commit before its tag). Used for: translator and language check, app-update decisions and the signed in-place Mac update (Rust, feature `signed-update`), SHA-256, atomic writes, `formatBytes`, the self-test's helpers (feature `ks-selftest`, DEV builds only).
 - The pin follows ks-utility's newest tag by itself: `.github/workflows/ks-utility-bump.yml` moves it, tests and commits `chore: move ks-utility to vX.Y.Z` to `dev` the day a tag is out (by hand: change both, `npm install`, `cargo check`, check both lock files name the tag's commit, commit them on their own). The workflows call ks-utility's shared workflows at `@main`, which is always its newest release. The release refuses a pin that is not the newest tag, and runs `ks-suite-check` (`node shared/node_modules/ks-utility/typescript/tools/suite-check.mjs .` by hand).
 
 ## Constraints

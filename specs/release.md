@@ -25,7 +25,7 @@ A new tag must be higher than its system's own tags and every plain tag (a plain
 
 | System | File | Built on |
 |---|---|---|
-| macOS (Apple silicon) | `ks-forge-v<version>-macos-arm64.dmg` (plain and `mac-v` tags) | `macos-15` |
+| macOS (Apple silicon) | `ks-forge-v<version>-macos-arm64.dmg` (plain and `mac-v` tags) | `macos-15`, or the repository variable `KS_MAC_RUNNER` |
 | Windows (x64) | `ks-forge-v<version>-windows-x64-setup.exe` (NSIS, per user, no admin; plain and `windows-v` tags) | `windows-2025` |
 
 These names match ks-utility's [app-update](https://github.com/kslabs-apps/ks-utility/blob/main/specs/app-update.md) rules, so the app finds its own update.
@@ -33,8 +33,9 @@ These names match ks-utility's [app-update](https://github.com/kslabs-apps/ks-ut
 ## Checks before publishing
 - The tag is `vX.Y.Z`, `mac-vX.Y.Z` or `windows-vX.Y.Z` on `main`, higher than the tags before it; `CHANGELOG.md` has its dated section.
 - Unit tests, Rust tests and the language check on both systems.
-- macOS: the app's version is the tag's, the signature verifies, and the **self-test** passes on the built app.
-- Windows: the installer installs silently, the **self-test** passes on the installed copy, and it uninstalls cleanly.
+- macOS: the app's version is the tag's, the signature verifies, and the app holds no self-test.
+- Windows: the installer installs silently with File Explorer's menu entry, the app holds no self-test, and it uninstalls cleanly.
+- In the same two jobs, ks-utility's `verify-installer`: version and identity against the previous release, install, start, clean exit; then the **[self-test](self-test.md)** of the DEV build of the same commit, made after the release's file and never uploaded. Their `verified` outputs go to the publish workflow, which drafts nothing without a self-test PASS on each system and starts no Mac or Windows runner of its own.
 - Exactly the tag's files (two for a plain tag, one for a platform tag), unchanged between jobs (SHA-256), each with a build provenance attestation.
 
 ## The 2026-11-26 account move

@@ -236,24 +236,6 @@ kbd { font-family: inherit; font-size: 11px; color: var(--muted); background: va
 .tok-number { color: var(--accent); }
 .tok-type { color: var(--cyan, #5fd4d0); }
 
-/* Responsive breakpoints (KS-Suite specs/responsive-ui.md: compact <600, medium 600-840, expanded >840) */
-@media (max-width: 840px) {
-  .sidebar { max-width: 38vw; }
-  .settings { flex-direction: column; height: 90vh; }
-  .settings-nav { width: 100%; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; }
-  .settings-nav h2 { display: none; }
-  .nav-item { white-space: nowrap; }
-  .block-wrap { max-width: calc(100% - 24px); }
-}
-@media (max-width: 600px) {
-  .sidebar { position: absolute; top: 0; bottom: 0; left: 0; box-shadow: 0 12px 36px rgb(0 0 0 / 0.45); max-width: 82vw; }
-  .sidebar.right { left: auto; right: 0; }
-  .tab { min-width: 64px; padding: 0 6px; }
-  .row { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .text { width: 100%; }
-  .wf-grid { grid-template-columns: 1fr; }
-  .preview-path { display: none; }
-}
 .tab-panes { flex: 1; min-width: 0; min-height: 0; }
 .split { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .split.split-column { flex-direction: column; }
@@ -407,3 +389,23 @@ input[type="color"] { width: 36px; height: 26px; padding: 0; border: 1px solid v
 .delete-confirm .dialog-buttons { flex-wrap: wrap; }
 .delete-confirm .delete-warning { margin-bottom: 14px; }
 .fda-tip { display: grid; gap: 6px; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--hover); line-height: 1.45; }
+
+/* Responsive breakpoints (KS-Suite specs/responsive-ui.md: compact <600, medium 600-840, expanded >840).
+   Last in the file: a rule here has the same weight as the one it changes. */
+@media (max-width: 840px) {
+  .sidebar { max-width: 38vw; }
+  .settings { flex-direction: column; height: 90vh; }
+  .settings-nav { width: 100%; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; }
+  .settings-nav h2 { display: none; }
+  .nav-item { white-space: nowrap; }
+  .block-wrap { max-width: calc(100% - 24px); }
+}
+@media (max-width: 600px) {
+  .sidebar { position: absolute; top: 0; bottom: 0; left: 0; box-shadow: 0 12px 36px rgb(0 0 0 / 0.45); max-width: 82vw; }
+  .sidebar.right { left: auto; right: 0; }
+  .tab { min-width: 64px; padding: 0 6px; }
+  .row { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .text { width: 100%; }
+  .wf-grid { grid-template-columns: 1fr; }
+  .preview-path { display: none; }
+}

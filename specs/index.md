@@ -13,6 +13,10 @@ okf_version: "0.2"
 
 * [Dependencies](dependencies.md) - The suite's minimum-dependency rule for this Rust and TypeScript app, and why each direct dependency is needed.
 
+# Specifications
+
+* [Built-in self-test](self-test.md) - How the DEV build tests itself in its real window, its steps, what keeps it away from the person's own files and focus, and how production builds are proven to hold none of it.
+
 # Reference
 
 * [Settings file](settings-file.md) - Where settings.json lives, every setting with its default, and how the app reads a file that has mistakes.
