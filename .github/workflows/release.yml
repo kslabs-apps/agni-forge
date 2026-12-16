@@ -187,6 +187,7 @@ jobs:
           self-test-app: ks-forge
           self-test-file: ${{ env.KSF_SELFTEST_DMG }}
           self-test-timeout: "300"
+          renamed-from: "KS Forge"
 
   windows:
     needs: [version, approve]
@@ -287,6 +288,7 @@ jobs:
           self-test-required: desktop/windows/selftest-required.json
           # A first PowerShell start on a fresh runner can take a minute.
           self-test-timeout: "420"
+          renamed-from: "KS Forge"
 
   # Attests every file (not in a rehearsal), checks they arrived unchanged and publishes:
   # a plain tag's release is marked latest, a platform tag's is not.
@@ -306,6 +308,7 @@ jobs:
       rehearsal: ${{ needs.version.outputs.rehearsal }}
       production-commit: ${{ inputs.production-commit }}
       ks-utility: ${{ needs.version.outputs.ks-utility }}
+      renamed-from: "KS Forge"
       # Checked in the build jobs themselves, so publish starts no Mac and no Windows runner.
       verified: ${{ needs.mac.outputs.verified }}${{ needs.windows.outputs.verified }}
       require-self-test: ${{ needs.version.outputs.variant == 'prod' }}
