@@ -38,7 +38,7 @@ The self-test drives the real app (a shell, splits, tabs, themes, settings) and 
 - The window's colours come from the active terminal theme (`--bg`, `--fg`, `--accent` in `shared/src/styles.css`).
 
 ## Shared code (`ks-utility`)
-- Pinned to one tag (`v0.27.0`), the same in `shared/package.json` (`git+https://github.com/kumasumit/ks-utility.git#<tag>`) and `shared/src-tauri/Cargo.toml` (`tag = "<tag>"`). Used for: translator and language check, app-update decisions (Rust), SHA-256, atomic writes, `formatBytes`.
+- Pinned to one tag (`v0.27.0`), the same in `shared/package.json` (`git+https://github.com/kumasumit/ks-utility.git#<tag>`) and `shared/src-tauri/Cargo.toml` (`tag = "<tag>"`). Used for: translator and language check, app-update decisions and the signed in-place Mac update (Rust, feature `signed-update`), SHA-256, atomic writes, `formatBytes`.
 - The pin follows ks-utility's newest tag by itself: `.github/workflows/ks-utility-bump.yml` moves it, tests and commits `chore: move ks-utility to vX.Y.Z` to `dev` the day a tag is out (by hand: change both, `npm install`, `cargo check`, check both lock files name the tag's commit, commit them on their own). The workflows call ks-utility's shared workflows at `@main`, which is always its newest release. The release refuses a pin that is not the newest tag, and runs `ks-suite-check` (`node shared/node_modules/ks-utility/typescript/tools/suite-check.mjs .` by hand).
 
 ## Constraints

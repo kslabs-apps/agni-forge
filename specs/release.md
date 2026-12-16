@@ -52,6 +52,8 @@ Every icon is KS Forge's own, drawn by `scripts/make-icon.py` and turned into al
 ## Signing
 - macOS: signed with the suite's free self-signed certificate (D52, [Mac signing](mac-signing.md)), so privacy grants survive updates; ad hoc when the secrets are absent (forks, DEV rehearsals); a release without them fails. Not notarised: the first open still needs the "unidentified developer" steps. Windows: no Authenticode yet.
 - Secrets `KS_MAC_CERT_P12_BASE64` and `KS_MAC_CERT_PASSWORD` (made by `scripts/mac/make-signing-cert.sh`). The four `ks-release` secrets are set on the repository; this desktop-only app does not use them.
+- **In-app Mac updates** (`FG-026`) need `SHA256SUMS.sig`: the publish workflow signs `SHA256SUMS` with the secret `KS_UPDATE_KEY`. A release without it still reaches the app, but the person has to drag the app from the disk image.
+- **First release with `FG-026`:** the updater of 0.5.0 and older runs that update, so macOS still warns once. Its release notes must keep the steps that are in its CHANGELOG entry (Done, drag to Applications, open, Open Anyway). Updates after it install in place.
 
 ## DEV, test, approval, production
 

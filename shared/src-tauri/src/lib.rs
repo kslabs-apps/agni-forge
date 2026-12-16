@@ -62,6 +62,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use ks_utility::app_update::confirm;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -500,8 +501,16 @@ async fn update_check(app: State<'_, App>) -> Result<updates::Check, Msg> {
 }
 
 #[tauri::command]
-async fn update_install(app: State<'_, App>) -> Result<&'static str, Msg> {
-    app.updater.install().await
+async fn update_install(app: State<'_, App>, retry: bool) -> Result<&'static str, Msg> {
+    app.updater.install(retry).await
+}
+
+/// The first window is up: an update that was just installed is good, so its swap script deletes
+/// the previous app instead of putting it back (ks-utility specs/app-update.md, "Keeping the
+/// previous app"). Nothing at any other start.
+#[tauri::command]
+fn startup_confirmed() {
+    confirm::confirm_startup();
 }
 
 /// The self-test (KS_FORGE_SELFTEST=1, used on CI and in development): the interface drives
@@ -706,6 +715,8 @@ fn selftest_config_dir() -> PathBuf {
 
 pub fn run() {
     let _ = START.set(std::time::Instant::now());
+    // Tells the swap script of a Mac update that the new version runs (`startup_confirmed`).
+    confirm::on_start();
     // In the self-test a panic is its result: a Windows release build has no console.
     if selftest_enabled() {
         let previous = std::panic::take_hook();
@@ -871,6 +882,7 @@ pub fn run() {
             update_due,
             update_check,
             update_install,
+            startup_confirmed,
             pty_busy_any,
             pty_echo_enabled,
             window_request,

@@ -1,5 +1,6 @@
 # 2026-12-16
 
+* **Update**: [First version plan](plan.md) (section 6), [Issues](issues.md) `FG-026`, [Dependencies](dependencies.md), [Releasing](release.md): signed Mac updates install in place through ks-utility's `signed-update`, with **Retry** for a version that was put back.
 * **Update**: [Progress](progress.md): v0.5.0 released for macOS and Windows; the Full Disk Access grant survives an update between two certificate-signed builds (`FG-017` fixed).
 * **Update**: [Issues](issues.md) `FG-024`: Settings says on Windows that Command Prompt has no autocomplete, fix-it or delete confirmation (owner choice); two Hindi texts changed after the owner's review.
 * **Update**: [Issues](issues.md) `FG-018` to `FG-021`: the self-test proves the delete flow in the real app (`selftestDelete.ts`, Rust sandbox `selftest_fs.rs`; self-test data now fully in a temporary folder) and found three defects: autocomplete dead at macOS zsh/bash prompts (`pty.rs`), a stale suggestion over the drop-down (`app.ts`), the drop-down cut off at a pane's bottom (`acLayout.ts`). See [Progress](progress.md).

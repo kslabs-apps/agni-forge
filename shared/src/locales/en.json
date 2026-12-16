@@ -254,6 +254,7 @@
   "error.treeInvalidName": "Invalid file or folder name.",
   "error.treeExists": "A file or folder with that name already exists.",
   "update.devBuild": "This is a DEV build: it does not update itself to a production release. New DEV builds come from the release workflow's rehearsals.",
+  "update.previouslyFailed": "Version {version} was installed before but did not start, so the previous version was put back. Nothing was installed this time.",
   "action.openWorkflows": "Workflows",
   "action.toggleSidebar": "Toggle project folder tree",
   "action.focusFileFilter": "Filter project files",

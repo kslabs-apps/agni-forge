@@ -195,7 +195,8 @@ export const api = {
   clipboardWrite: (text: string) => invoke<void>("clipboard_write", { text }),
   updateDue: () => invoke<boolean>("update_due"),
   updateCheck: () => invoke<unknown>("update_check"),
-  updateInstall: () => invoke<string>("update_install"),
+  updateInstall: (retry: boolean) => invoke<string>("update_install", { retry }),
+  startupConfirmed: () => invoke<void>("startup_confirmed"),
   // Project Folder Tree, Preview & Git
   treeFindRoot: (cwd: string) => invoke<string>("tree_find_root", { cwd }),
   treeListDir: (path: string, showHidden: boolean, offset = 0, limit = 500) =>

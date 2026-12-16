@@ -4,7 +4,8 @@
 // the state, keyed by pane id.
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createUpdateStore, MAC_QUIT_AFTER_MS, type CheckResult, type Opened, type UpdateStore } from "ks-utility";
+import { createUpdateStore, type CheckResult, type Opened, type UpdateStore } from "ks-utility";
+import { quitDelay } from "./updateQuit.ts";
 import {
   api,
   onMenu,
@@ -232,6 +233,8 @@ export class App {
   state: State;
   readonly sessions = new Map<string, Session>();
   readonly updates: UpdateStore;
+  /** Install a version that was put back before (`PREVIOUSLY_FAILED`), for the install that runs. */
+  private retryUpdate = false;
   private listeners = new Set<() => void>();
   private byPty = new Map<number, Session>();
   private saveTimer = 0;
@@ -299,7 +302,7 @@ export class App {
     this.updates = createUpdateStore(
       {
         check: () => api.updateCheck() as Promise<CheckResult>,
-        install: async () => (await api.updateInstall()) as Opened,
+        install: async () => (await api.updateInstall(this.retryUpdate)) as Opened,
         errorNote: (e, during) =>
           isMsg(e) ? { key: e.code, params: e.params } : { key: during === "check" ? "common.appUpdate.checkFailed" : "common.appUpdate.installFailed", params: { detail: errorText(e) } },
       },
@@ -407,7 +410,13 @@ export class App {
     void getCurrentWindow().onMoved(onWindowGeometry);
     void getCurrentWindow().onResized(onWindowGeometry);
     void this.syncSystem();
-    void getCurrentWindow().show();
+    void getCurrentWindow().show().then(() => {
+      // Keeps an update that was just installed. The timer is for a window nobody can see (a locked
+      // screen): no frame is drawn there, and the new version must not be put back for that.
+      const confirm = () => void api.startupConfirmed().catch(() => {});
+      requestAnimationFrame(confirm);
+      setTimeout(confirm, 3000);
+    });
     void this.refreshWindowBounds();
     this.scheduleUpdateChecks();
 
@@ -869,12 +878,13 @@ export class App {
     await getCurrentWindow().destroy();
   }
 
-  afterUpdateOpened(opened: string): void {
-    const quit = async () => {
-      await this.saveSessionNow();
-      await api.quitApp();
-    };
-    setTimeout(() => void quit(), opened === "macos-closes" ? MAC_QUIT_AFTER_MS : 1000);
+  /** "Download and install", or "Retry" for a version that was put back. Saves the session and
+   * quits once the update can replace the app; a refused update leaves the app open. */
+  async installUpdate(retry = false): Promise<void> {
+    this.retryUpdate = retry;
+    const delay = quitDelay(await this.updates.installNow());
+    if (delay === null) return;
+    setTimeout(() => void this.saveSessionNow().finally(() => api.quitApp()), delay);
   }
 
   async quit(): Promise<void> {

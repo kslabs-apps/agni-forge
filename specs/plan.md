@@ -75,7 +75,19 @@ The interface is in English and Hindi through `ks-utility` (its `specs/languages
 
 ## 6. App updates
 
-Through `ks-utility`'s shared app-update helpers (Rust `ks_utility::app_update`, as `ks-download-manager` does): the "App updates" section in settings with the shared `common.appUpdate.*` texts, the daily automatic check (on by default, a switch turns it off, the shared privacy note beside it), SHA-256 check of the download, then the dmg is opened (macOS) or the installer started and the app quit (Windows). This check is the app's one network request.
+Through `ks-utility`'s shared app-update helpers (Rust `ks_utility::app_update`, as `ks-download-manager` does): the "App updates" section in settings with the shared `common.appUpdate.*` texts, the daily automatic check (on by default, a switch turns it off, the shared privacy note beside it), SHA-256 check of the download, then the installer is started and the app quits (Windows), or the app is replaced in place (macOS, below). This check is the app's one network request.
+
+**macOS, in place (`FG-026`):** Rust (`updates.rs`) downloads the disk image, `SHA256SUMS` and `SHA256SUMS.sig` listed in that release, each checked against GitHub's digest, and calls ks-utility's `app_update::install::install_retrying` with `Trust::suite("com.ks.forge", <running version>)` (ks-utility [Signed updates](https://github.com/kslabs-apps/ks-utility/blob/main/specs/app-update.md#signed-updates)). What the app does with the answer:
+
+| Answer | Interface | The app |
+|---|---|---|
+| Installing | `common.appUpdate.installing` | saves the session and quits after `INSTALL_QUIT_AFTER_MS`; the new version opens by itself |
+| Handed to the system (no signature, a read-only or translocated copy, …), or a release without `SHA256SUMS` | `common.appUpdate.openedMacCloses` | saves and quits after `MAC_QUIT_AFTER_MS`; the person drags the app |
+| Refused (signature, checksum, another app, not newer) | `common.appUpdate.refused` | stays open; nothing was changed |
+| Refused because this file was put back before | `update.previouslyFailed`, and the button reads **Retry** | stays open; Retry installs it again |
+| An error, or a listed file that cannot be fetched | the error | stays open |
+
+A new version must show that it started: `confirm::on_start()` at process start and `confirm::confirm_startup()` once the first window is up (`startup_confirmed`). Without the second within 60 seconds the previous version is put back.
 
 ## 7. Layout
 
