@@ -174,7 +174,9 @@ export async function themeSwitch(pane: string): Promise<void> {
     await until(`${id} in use`, () => document.documentElement.dataset.dark === String(want.dark) && app.sessions.get(pane)?.term.options.theme?.background === want.background);
     if (getComputedStyle(document.documentElement).colorScheme !== (want.dark ? "dark" : "light")) fail(`${id}: the window keeps the other look`);
     if (luminance(rgb(getComputedStyle(find(".settings")).backgroundColor)) > 0.5 === want.dark) fail(`${id}: Settings keeps the other background`);
-    await sleep(250); // colours may fade over
+    await sleep(250);
+    // Colours fade over as fast as frames are drawn, which on a computer without a graphics card can take longer: look at where they end.
+    for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
     const pale = [...document.querySelectorAll(".settings h3, .settings label, .settings .nav-item span, .settings .hint, .tab-title")].filter((el) => contrast(el) < 3);
     none(pale.map((el) => `${id}: "${el.textContent?.slice(0, 40)}" has a contrast of ${contrast(el).toFixed(1)}`));
   }
@@ -188,11 +190,14 @@ export async function themeSwitch(pane: string): Promise<void> {
 
 /** Sizes the window and waits until the page has settled in it (a screen may be smaller than asked). */
 async function resize(width: number, height: number): Promise<void> {
+  const before = `${innerWidth}x${innerHeight}`;
   await rust.resize(width, height);
+  // The page hears of it a moment later; only a window that keeps its size after 3 s is taken to have it already.
+  const unchanged = Date.now() + 3000;
   let last = "";
   await until("the window has its size", async () => {
     const now = `${innerWidth}x${innerHeight}`;
-    const settled = now === last;
+    const settled = now === last && (now !== before || Date.now() > unchanged);
     last = now;
     await sleep(250);
     return settled;
