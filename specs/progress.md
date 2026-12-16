@@ -1,11 +1,20 @@
 ---
 type: Plan
 title: Progress
-description: "KS Forge's checkpoint: current cycle, verified automated checks, and open items."
+description: "Agni Forge's checkpoint: current cycle, verified automated checks, and open items."
 tags: [plan, progress]
 ---
 
 # Progress
+
+## Rename, workflow alignment and privacy scrub verified (2026-12-16, `dev`)
+
+- **Display rename & Windows migration (`FG-029`):** verified **Agni Forge** / **Agni Forge DEV** across UI, locales, manifests, macOS `Info.plist`/strings, Rust updater (`updates.rs`), and specs, with `com.ks.forge` (`com.ks.forge.dev`), `ks-forge` binary, WiX upgrade code, and `KSForge` Explorer key preserved. Verified PROD-only `NSIS_HOOK_PREINSTALL` in `desktop/windows/hooks.nsh` (checks running `ks-forge.exe`, runs `$LOCALAPPDATA\KS Forge\uninstall.exe /S _?=$LOCALAPPDATA\KS Forge` only when registered and present there, never touches DEV or `com.ks.forge` data). Also verified `FG-028` (running-command prompt on update), `ARC-005` (`self-test.md`, `selftest-required.json`), and `FG-026` (signed Mac in-place update) are recorded cleanly.
+- **Workflow alignment & trunk CI:** aligned `.github/workflows/release.yml` and `.github/workflows/ks-utility-bump.yml` to `kslabs-apps/ks-utility/...@release`, added the `approve` job (`tauri-app-release-approve.yml@release`), set `environment: production` (for non-rehearsal runs) on `mac`, switched `publish` to `secrets: inherit`, and verified `.github/workflows/ci.yml` runs only on `main` pushes and pull requests (Windows only; macOS on `workflow_dispatch` only).
+- **Verified (macOS local):** YAML load on all 4 workflows; `node ../ks-utility/typescript/tools/suite-check.mjs .` (`ks-suite-check: OK.`); `node --test scripts/test/` (44 pass); `cd shared && npm run build && npm test && npm run test:lang` (126 pass, 1 Windows-only skipped, `Language files: OK.`); `cargo test` (default and `--features ks-selftest`); `cargo clippy --all-targets -- -D warnings` (default and `--features ks-selftest`); `cargo check --target x86_64-pc-windows-gnu`; `privacy-scan.sh` clean.
+- **Note on local `suite-check` pin:** `shared/node_modules/ks-utility` is pinned at pre-tag commit `6fd6f9c` (which checks for `@main`); the orchestrator moves `package.json` and `Cargo.toml` pins to `v0.32.0` once tagged.
+- **Not run here:** real Windows upgrade (`fg-checks.ps1 -UpgradeFrom ... -UpgradeTo ...`, `FG-029`), real Mac released-build in-app update (`FG-026`), `KS_TEST_REAL_OPEN=1`, and live GitHub Actions workflow runs.
+- **Next step:** Orchestrator moves the `ks-utility` pin in `shared/package.json` and `shared/src-tauri/Cargo.toml` (+ lockfiles) to the `v0.32.0` tag and merges `dev` to `main`.
 
 ## v0.5.0 released for macOS and Windows (2026-12-16 05:30 IST, `6b7cf59`, run 49660939599)
 
@@ -87,7 +96,7 @@ DEV build 0.4.2 from `dbd0d93` (contains FG-009 `ef1a58d` and the lexer follow-u
   - All local macOS automated gates passing (`cargo test` 37+1, `cargo clippy`, `npm run build`, `npm test` 48, `npm run test:lang`, `node --test scripts/test/` 8, `suite-check.mjs`), plus macOS `.app` `node scripts/selftest.mjs` (`KS_FORGE_SELFTEST PASS`, `renderer=webgl`, `startup-to-prompt=465ms`, `million-lines=2904ms`, `blocks, diagnostics, v2 bounds and 10+ tab WebGL pooling ok`; fixed `jumpError` bottom-buffer lookup, wrapped-line error scanning, and `Panes.tsx` visible-only WebGL pool acquisition).
 - **Verified DEV device pass (`0.4.0-dev+9be8fba`, run `49203250486`, 2026-12-14 09:03 IST):**
   - **macOS (`arm64`):** `KS Forge DEV.app` (`ks-forge-dev-0.4.0-dev+9be8fba-macos-arm64.dmg`) passed `node scripts/selftest.mjs` (`KS_FORGE_SELFTEST PASS`, `startup-to-prompt=659ms`, `million-lines=2920ms`, `blocks, diagnostics, v2 bounds and 10+ tab WebGL pooling ok`).
-  - **Windows hands-on pass: 2026-12-14** (`Windows test laptop` via `ssh win-test`): `ks-forge-dev-0.4.0-dev+9be8fba-windows-x64-setup.exe` passed silent `/S` install, `HKCU:\Software\Classes\Directory\shell\KSForgeDev\command`, Uninstall registry entry `KS Forge DEV (0.4.0)`, interactive Session 1 screenshots in Dark EN (`forge-night`) and Light HI (`forge-day` — `प्रोजेक्ट फ़ाइलें फ़िल्टर करें...`) archived in `ks-suite-private`, and clean `/S` uninstall (`FORGE_DEV_STILL_EXISTS=False`, `KS StreamFlix Server` untouched). Windows Beta dropped.
+  - **Windows hands-on pass: 2026-12-14** (`Windows test laptop`): `ks-forge-dev-0.4.0-dev+9be8fba-windows-x64-setup.exe` passed silent `/S` install, `HKCU:\Software\Classes\Directory\shell\KSForgeDev\command`, Uninstall registry entry `KS Forge DEV (0.4.0)`, interactive Session 1 screenshots in Dark EN (`forge-night`) and Light HI (`forge-day` — `प्रोजेक्ट फ़ाइलें फ़िल्टर करें...`) archived in `ks-suite-private`, and clean `/S` uninstall (`FORGE_DEV_STILL_EXISTS=False`, `KS StreamFlix Server` untouched). Windows Beta dropped.
 
 ## v0.3.0 candidate — Phase 0 (Pre-Flight) + Phase 1 (Project Folder Tree & Quick Preview) + Next-Major Foundations (2026-12-13)
 
@@ -107,7 +116,7 @@ DEV build 0.4.2 from `dbd0d93` (contains FG-009 `ef1a58d` and the lexer follow-u
 - **Pre-existing reconciled working tree (also verified & passing):** DEV-variant build setup (`tauri.dev.conf.json`, `icons-dev/`, Windows NSIS DEV hooks) plus initial implementations of Phase 2–4 features (Command Blocks, Diagnostics, Automated Workflows, Intelligent Autocomplete, Command Composer, Multi-Pane Search, Broadcast Input, Undo Close Tab, Named Workspaces).
 - **Verified DEV device pass (`0.3.0-dev+aca21ce`, run `49117059435`, 2026-12-13 19:22 IST):**
   - **macOS (`arm64`):** `KS Forge DEV.app` (`ks-forge-dev-0.3.0-dev+aca21ce-macos-arm64.dmg`) passed `node scripts/selftest.mjs` (`KS_FORGE_SELFTEST PASS`, `renderer=webgl`, `startup-to-prompt=452ms`, `million-lines=2851ms`, `tree, workflows and autocomplete ok`).
-  - **Windows 11 (`Windows test laptop` via `ssh win-test`):** `ks-forge-dev-0.3.0-dev+aca21ce-windows-x64-setup.exe` passed silent `/S` install, `HKCU:\Software\Classes\Directory\shell\KSForgeDev\command`, Uninstall registry entry `KS Forge DEV (0.3.0)`, interactive Session 1 screenshots in EN Dark (`forge-night`) and HI Light (`forge-day`) confirming `FG-001`–`FG-003` (zero PowerShell startup errors, docked folder sidebar without prompt overlap, clean Devanagari Hindi), and clean `/S` uninstall.
+  - **Windows 11 (`Windows test laptop`):** `ks-forge-dev-0.3.0-dev+aca21ce-windows-x64-setup.exe` passed silent `/S` install, `HKCU:\Software\Classes\Directory\shell\KSForgeDev\command`, Uninstall registry entry `KS Forge DEV (0.3.0)`, interactive Session 1 screenshots in EN Dark (`forge-night`) and HI Light (`forge-day`) confirming `FG-001`–`FG-003` (zero PowerShell startup errors, docked folder sidebar without prompt overlap, clean Devanagari Hindi), and clean `/S` uninstall.
 
 ## Previous Production Release
 
