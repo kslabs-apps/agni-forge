@@ -24,7 +24,7 @@ cd shared && npm run tauri build -- --bundles app      # macOS .app (nsis on Win
 node scripts/selftest.mjs "shared/src-tauri/target/release/bundle/macos/KS Forge.app/Contents/MacOS/ks-forge"   # self-test
 ```
 
-The self-test drives the real app (a shell, splits, tabs, themes, settings) and prints `KS_FORGE_SELFTEST PASS|FAIL ...`, with start-up and output-speed numbers; it uses a temporary settings folder. CI runs it on macOS and on the installed Windows copy.
+The self-test drives the real app (a shell, splits, tabs, themes, settings) and prints `KS_FORGE_SELFTEST PASS|FAIL ...`, with start-up and output-speed numbers; it uses a temporary settings folder. CI runs it on the installed Windows copy, and on macOS when CI is started by hand.
 
 ## Specs
 - All specs for this project live in `specs/` in the repository root, as an Open Knowledge Format (OKF) v0.2 bundle. Never create spec files anywhere else. Start at `specs/index.md`.

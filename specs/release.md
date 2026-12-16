@@ -72,7 +72,7 @@ The owner's rule for every KS-Suite app since 2026-11-27 ([release cycle](https:
 
 GitHub starts a workflow by hand only when its file is on the default branch, so for the very first release `main` was fast-forwarded to a green `dev` before the rehearsal (2026-11-24); from then on the order below holds.
 
-1. On `dev`: CI green; date the version's CHANGELOG section; run **Release** by hand with the version (rehearsal) and check it is green.
+1. On `dev`: CI green (a push runs it on Windows only; for macOS start **CI** by hand, or leave it to the rehearsal, which then runs the Mac tests itself); date the version's CHANGELOG section; run **Release** by hand with the version (rehearsal) and check it is green.
 2. Fast-forward `main` to `dev`, push, CI green on `main`.
 3. `git tag -a <tag> -m "<tag>"` on `main`, `git push origin <tag>`.
 4. The workflow publishes the release (marked latest for a plain tag only).

@@ -1,0 +1,32 @@
+// No push and no pull request waits for a hosted Mac (D62): CI's macOS job runs by hand only.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+
+const folder = new URL("../../.github/workflows/", import.meta.url);
+const read = (name) => readFileSync(new URL(name, folder), "utf8").replace(/\r/g, "").replace(/^\s*#.*$/gm, "");
+/** The text of a workflow's `on:` block. */
+const triggers = (text) => /\non:\n((?:[ ].*\n|\n)*)/.exec(text)[1];
+
+test("a workflow that a push or pull request starts asks for a Mac only when run by hand", () => {
+  for (const name of readdirSync(folder).filter((f) => f.endsWith(".yml"))) {
+    const text = read(name);
+    const on = triggers(text);
+    // A release is started by a tag, never by a pushed commit.
+    const routine = /^  pull_request/m.test(on) || (/^  push:/m.test(on) && !/^    tags:/m.test(on));
+    if (!routine) continue;
+    const mac = text.split("\n").filter((l) => /macos-/.test(l));
+    for (const line of mac) {
+      const [, hand, other] = /github\.event_name == 'workflow_dispatch' && '([^']*)' \|\| '([^']*)'/.exec(line) ?? assert.fail(`${name}: ${line.trim()}`);
+      assert.ok(JSON.parse(hand).includes("macos-15"), name);
+      assert.deepEqual(JSON.parse(other), ["windows-2025"], name);
+    }
+  }
+  assert.match(triggers(read("ci.yml")), /^  workflow_dispatch:/m);
+});
+
+test("a DEV build skips its Mac tests only after a CI run that had a macOS job", () => {
+  const [mac, windows] = read("release.yml").split("\n  mac:\n")[1].split("\n  windows:\n");
+  assert.match(mac, /ci-passed-mac != 'true'/);
+  assert.match(windows, /ci-passed != 'true'/);
+});

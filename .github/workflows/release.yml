@@ -93,7 +93,8 @@ jobs:
         run: npm ci
       # Before the version is written: the release-script tests copy the unversioned files.
       - name: Tests
-        if: needs.version.outputs.variant != 'dev' || needs.version.outputs.ci-passed != 'true'
+        # A push's CI has no Mac job, so a green CI only counts here when its macOS job ran.
+        if: needs.version.outputs.variant != 'dev' || needs.version.outputs.ci-passed-mac != 'true'
         run: |
           (cd shared && npm test && npm run test:lang)
           node --test scripts/test/

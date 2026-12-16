@@ -1,6 +1,8 @@
 # CI on every push to dev (KS-Suite specs/release-cycle.md): tests, lint, the
-# language check, a build on macOS and Windows, and the app's self-test against the built
-# app (tabs, splits, a real shell, themes, settings). Windows also installs the installer
+# language check, a build, and the app's self-test against the built app (tabs, splits, a real
+# shell, themes, settings), on Windows. A run by hand does the same on macOS too: no push waits
+# for a hosted Mac (D62); before a push the Mac tests run on the developer's Mac
+# (scripts/prepush.sh), and the release workflow runs them again. Windows also installs the installer
 # silently, self-tests the installed copy and uninstalls it; the unsigned installer is kept
 # as an artifact for testing on a Windows machine.
 # Runner images are named versions; actions are GitHub's own, pinned to a full commit SHA.
@@ -16,8 +18,9 @@ on:
 permissions:
   contents: read
 
+# A run by hand has its own group: a push never cancels a Mac job someone asked for.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -25,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15", "windows-2025"]' || '["windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
