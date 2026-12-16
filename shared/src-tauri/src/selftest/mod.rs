@@ -15,7 +15,6 @@
 //! - on macOS the window stays behind every other window and never takes the focus.
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -230,7 +229,7 @@ fn empty_trash(names: &[String], id: &str) -> Result<(), String> {
     let trash = PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?).join(".Trash");
     for name in names {
         let item = trash.join(name);
-        let ours = name.ends_with(id) && Path::new(name).file_name() == Some(OsStr::new(name));
+        let ours = name.ends_with(id) && Path::new(name).file_name() == Some(std::ffi::OsStr::new(name));
         if !ours || !std::fs::symlink_metadata(&item).is_ok_and(|m| m.is_dir()) {
             return Err(format!("{name} is not in the Trash"));
         }
