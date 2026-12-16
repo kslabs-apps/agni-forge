@@ -71,7 +71,7 @@ test("a release asks for the self-test of the DEV build and proves the released 
   const [mac, windows] = wf.split("\n  mac:\n")[1].split("\n  publish:\n")[0].split("\n  windows:\n");
   for (const [name, job, dist] of [["mac", mac, "KSF_SELFTEST_DMG"], ["windows", windows, "KSF_SELFTEST_SETUP"]]) {
     assert.match(job, /verified: \$\{\{ steps\.verify\.outputs\.verified \}\}/, name);
-    assert.match(job, /uses: kslabs-apps\/ks-utility\/\.github\/actions\/verify-installer@main/, name);
+    assert.match(job, /uses: kslabs-apps\/ks-utility\/\.github\/actions\/verify-installer@release/, name);
     assert.match(job, new RegExp(`self-test-file: \\$\\{\\{ env\\.${dist} \\}\\}`), name);
     assert.match(job, /check-no-selftest\.mjs shared\/dist /, name);
     assert.ok(job.indexOf("check-no-selftest") < job.indexOf("--features ks-selftest)"), `${name}: the production interface is read before the DEV build replaces it`);

@@ -7,7 +7,7 @@ tags: [release, ci, macos, windows]
 
 # Releasing
 
-The suite's [release cycle](https://github.com/kumasumit/ks-suite/blob/main/specs/release-cycle.md) applies. `.github/workflows/release.yml` calls ks-utility's shared Tauri workflows at `@main` (always its newest release) ([Tauri apps](https://github.com/kslabs-apps/ks-utility/blob/main/specs/release-workflow.md)): `tauri-app-release-check.yml` (tag format, higher than earlier tags, on `main`, dated CHANGELOG section) before our own macOS and Windows build jobs, and `tauri-app-release-publish.yml` (attest, check, publish) after them. Since v0.2.1 attestations are signed by that publish workflow: `gh attestation verify <file> -R kslabs-apps/agni-forge --signer-workflow kslabs-apps/ks-utility/.github/workflows/tauri-app-release-publish.yml`.
+The suite's [release cycle](https://github.com/kumasumit/ks-suite/blob/main/specs/release-cycle.md) applies. `.github/workflows/release.yml` calls ks-utility's shared Tauri workflows at `@release` (always its newest release) ([Tauri apps](https://github.com/kslabs-apps/ks-utility/blob/main/specs/release-workflow.md)): `tauri-app-release-check.yml` (tag format, higher than earlier tags, on `main`, dated CHANGELOG section) before our own macOS and Windows build jobs, and `tauri-app-release-publish.yml` (attest, check, publish) after them. Since v0.2.1 attestations are signed by that publish workflow: `gh attestation verify <file> -R kslabs-apps/agni-forge --signer-workflow kslabs-apps/ks-utility/.github/workflows/tauri-app-release-publish.yml`.
 
 ## Tags
 

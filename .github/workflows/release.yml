@@ -29,7 +29,7 @@ on:
         type: choice
         options: [all, mac, windows]
       production-commit:
-        description: "Production rehearsal: full commit SHA on dev or main (empty: DEV build)."
+        description: "Production rehearsal: full commit SHA on main (empty: DEV build)."
         required: false
         default: ""
         type: string
@@ -47,7 +47,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-check.yml@main
+    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-check.yml@release
     with:
       version: ${{ inputs.version }}
       platform: ${{ inputs.platform || 'all' }}
@@ -56,10 +56,23 @@ jobs:
       ci-workflow: "ci.yml"
       set-version: node scripts/set-version.mjs "$KS_TAG"
 
+  # The owner's first approval of a production run (release or production rehearsal);
+  # passes at once in a DEV build.
+  approve:
+    needs: version
+    permissions:
+      contents: read
+    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-approve.yml@release
+    with:
+      variant: ${{ needs.version.outputs.variant }}
+      platform: ${{ needs.version.outputs.platform }}
+    secrets: inherit
+
   mac:
     needs: version
     if: needs.version.outputs.platform != 'windows'
     runs-on: ${{ vars.KS_MAC_RUNNER || 'macos-15' }}
+    environment: ${{ needs.version.outputs.rehearsal != 'true' && 'production' || '' }}
     permissions:
       contents: read
     outputs:
@@ -89,7 +102,7 @@ jobs:
           echo "CARGO_PROFILE_RELEASE_LTO=off" >> "$GITHUB_ENV"
           echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
       - name: Cargo caches (DEV)
-        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@main
+        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@release
         with:
           variant: ${{ needs.version.outputs.variant }}
           workspaces: shared/src-tauri -> target
@@ -165,7 +178,7 @@ jobs:
       # build's self-test (ks-utility specs/release-workflow.md): publish needs no second Mac.
       - name: Verify the disk image, and the self-test
         id: verify
-        uses: kslabs-apps/ks-utility/.github/actions/verify-installer@main
+        uses: kslabs-apps/ks-utility/.github/actions/verify-installer@release
         with:
           file: release/${{ env.KSF_DMG }}
           tag: ${{ needs.version.outputs.tag }}
@@ -176,8 +189,8 @@ jobs:
           self-test-timeout: "300"
 
   windows:
-    needs: version
-    if: needs.version.outputs.platform != 'mac'
+    needs: [version, approve]
+    if: ${{ !cancelled() && needs.approve.result == 'success' && needs.version.outputs.platform != 'mac' }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -212,7 +225,7 @@ jobs:
           echo "CARGO_PROFILE_RELEASE_LTO=off" >> "$GITHUB_ENV"
           echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
       - name: Cargo caches (DEV)
-        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@main
+        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@release
         with:
           variant: ${{ needs.version.outputs.variant }}
           workspaces: shared/src-tauri -> target
@@ -263,7 +276,7 @@ jobs:
           cp "$1" "$KSF_SELFTEST_SETUP"
       - name: Verify the installer, and the self-test
         id: verify
-        uses: kslabs-apps/ks-utility/.github/actions/verify-installer@main
+        uses: kslabs-apps/ks-utility/.github/actions/verify-installer@release
         with:
           file: release/${{ env.KSF_SETUP }}
           tag: ${{ needs.version.outputs.tag }}
@@ -278,15 +291,14 @@ jobs:
   # Attests every file (not in a rehearsal), checks they arrived unchanged and publishes:
   # a plain tag's release is marked latest, a platform tag's is not.
   publish:
-    needs: [version, mac, windows]
+    needs: [version, approve, mac, windows]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     permissions:
       contents: write
       id-token: write
       attestations: write
-    secrets:
-      KS_UPDATE_KEY: ${{ secrets.KS_UPDATE_KEY }}
-    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-publish.yml@main
+    secrets: inherit
+    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-publish.yml@release
     with:
       tag: ${{ needs.version.outputs.tag }}
       version: ${{ needs.version.outputs.version }}

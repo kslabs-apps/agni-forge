@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: write
       issues: write
-    uses: kslabs-apps/ks-utility/.github/workflows/ks-utility-bump.yml@main
+    uses: kslabs-apps/ks-utility/.github/workflows/ks-utility-bump.yml@release
     with:
       kind: tauri
       # Linux has a Unix PTY too, and no schedule waits for a hosted Mac (D62). The code of macOS and
