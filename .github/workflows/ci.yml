@@ -1,4 +1,4 @@
-# CI on every push to dev (KS-Suite specs/release-cycle.md): tests, lint, the
+# CI on every pull request and every push to main (KS-Suite specs/release-cycle.md): tests, lint, the
 # language check, a build of the DEV variant, and its self-test (specs/self-test.md), on Windows. A run by hand does the same on macOS too: no push waits
 # for a hosted Mac (D62); before a push the Mac tests run on the developer's Mac
 # (scripts/prepush.sh), and the release workflow runs them again. Windows also installs the installer
@@ -9,9 +9,9 @@ name: CI
 
 on:
   push:
-    # Only dev pushes run CI; tags and main fast-forwards were already checked on dev.
-    branches: [dev]
+    branches: [main]
     paths-ignore: ["specs/**", "**/*.md", "docs/**"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -45,7 +45,7 @@ jobs:
         uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with:
           workspaces: shared/src-tauri -> target
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install
         working-directory: shared
         run: npm ci

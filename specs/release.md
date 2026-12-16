@@ -61,7 +61,7 @@ Not derived from it, and unchanged: the identifier `com.ks.forge`, with it the s
 
 ## Landing page card
 
-`ks-suite.json` in the repository root is this app's card on the KS-Suite landing page, read from `main` (the released app). It reaches `main` with each release; change it on `dev` when the platforms or description change.
+`ks-suite.json` in the repository root is this app's card on the KS-Suite landing page, read from `main` (the released app). Change it there when the platforms or description change.
 
 ## Icons
 
@@ -76,20 +76,17 @@ Every icon is Agni Forge's own, drawn by `scripts/make-icon.py` and turned into 
 
 The owner's rule for every KS-Suite app since 2026-11-27 ([release cycle](https://github.com/kumasumit/ks-suite/blob/main/specs/release-cycle.md), "DEV, test, approval, production"); it replaced "build, test, release, no waiting":
 
-- All work is on `dev`, which starts from `main` (the latest production release).
-- A **DEV build** is a rehearsal of the release workflow on `dev` (manual run): it builds and checks both systems' files, publishes nothing, and keeps them as run artifacts for the owner to test by hand. Fixes get new DEV builds.
+- `main` is the one trunk: work reaches it by pull request or push, and CI runs on both (Windows only; macOS when started by hand).
+- A **DEV build** is a rehearsal of the release workflow on `main` or a branch (manual run): it builds and checks both systems' files, publishes nothing, and keeps them as run artifacts for the owner to test by hand. Fixes get new DEV builds.
 - A **production tag** (`vX.Y.Z`, `mac-vX.Y.Z` or `windows-vX.Y.Z`) needs the owner's explicit approval **for that platform**, given in the conversation; approval for one platform never covers another. The only exception is a platform's first-ever release. `v0.2.3` on ks-utility v0.18.4 was Agni Forge's initial-rollout release under this rule.
-- A new ks-utility version moves the pin on `dev` (the bump workflow) but never starts a release.
+- A new ks-utility version moves the pin (the bump workflow) but never starts a release.
 - macOS and Windows may ship unsigned; every release attaches `SHA256SUMS` and its notes record the ks-utility version (ks-utility's publish workflow adds both).
 - Nothing is committed or released while a test fails. A feature raises MINOR, a fix raises PATCH.
 
 ## Steps
 
-0. The ks-utility pin is on its newest tag: `.github/workflows/ks-utility-bump.yml` moves it the day a tag is out (tested, its own commit on `dev`); the release check refuses an older pin and runs `ks-suite-check` before anything is built.
+0. The ks-utility pin is on its newest tag: `.github/workflows/ks-utility-bump.yml` moves it the day a tag is out (tested, its own commit); the release check refuses an older pin and runs `ks-suite-check` before anything is built.
 
-GitHub starts a workflow by hand only when its file is on the default branch, so for the very first release `main` was fast-forwarded to a green `dev` before the rehearsal (2026-11-24); from then on the order below holds.
-
-1. On `dev`: CI green (a push runs it on Windows only; for macOS start **CI** by hand, or leave it to the rehearsal, which then runs the Mac tests itself); date the version's CHANGELOG section; run **Release** by hand with the version (rehearsal) and check it is green.
-2. Fast-forward `main` to `dev`, push, CI green on `main`.
-3. `git tag -a <tag> -m "<tag>"` on `main`, `git push origin <tag>`.
-4. The workflow publishes the release (marked latest for a plain tag only).
+1. On `main`: CI green (a push runs it on Windows only; for macOS start **CI** by hand, or leave it to the rehearsal, which then runs the Mac tests itself); date the version's CHANGELOG section; run **Release** by hand with the version (rehearsal) and check it is green.
+2. `git tag -a <tag> -m "<tag>"` on `main`, `git push origin <tag>`.
+3. The workflow publishes the release (marked latest for a plain tag only).

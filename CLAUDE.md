@@ -40,7 +40,7 @@ The self-test ([Built-in self-test](specs/self-test.md)) drives the real DEV app
 
 ## Shared code (`ks-utility`)
 - Pinned to one version, the same in `shared/package.json` (`git+https://github.com/kslabs-apps/ks-utility.git#<tag or commit>`) and `shared/src-tauri/Cargo.toml` (`tag = "<tag>"`, or `rev` for a commit before its tag). Used for: translator and language check, app-update decisions and the signed in-place Mac update (Rust, feature `signed-update`), SHA-256, atomic writes, `formatBytes`, the self-test's helpers (feature `ks-selftest`, DEV builds only).
-- The pin follows ks-utility's newest tag by itself: `.github/workflows/ks-utility-bump.yml` moves it, tests and commits `chore: move ks-utility to vX.Y.Z` to `dev` the day a tag is out (by hand: change both, `npm install`, `cargo check`, check both lock files name the tag's commit, commit them on their own). The workflows call ks-utility's shared workflows at `@main`, which is always its newest release. The release refuses a pin that is not the newest tag, and runs `ks-suite-check` (`node shared/node_modules/ks-utility/typescript/tools/suite-check.mjs .` by hand).
+- The pin follows ks-utility's newest tag by itself: `.github/workflows/ks-utility-bump.yml` moves it, tests and commits `chore: move ks-utility to vX.Y.Z` the day a tag is out (by hand: change both, `npm install`, `cargo check`, check both lock files name the tag's commit, commit them on their own). The workflows call ks-utility's shared workflows at `@main`, which is always its newest release. The release refuses a pin that is not the newest tag, and runs `ks-suite-check` (`node shared/node_modules/ks-utility/typescript/tools/suite-check.mjs .` by hand).
 
 ## Constraints
 - Free: no ads, no analytics, no crash reporting.

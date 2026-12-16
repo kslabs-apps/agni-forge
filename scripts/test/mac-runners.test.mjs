@@ -22,7 +22,11 @@ test("a workflow that a push or pull request starts asks for a Mac only when run
       assert.deepEqual(JSON.parse(other), ["windows-2025"], name);
     }
   }
-  assert.match(triggers(read("ci.yml")), /^  workflow_dispatch:/m);
+  const ci = triggers(read("ci.yml"));
+  assert.match(ci, /^  workflow_dispatch:/m);
+  // One trunk: main, and the pull requests into it.
+  assert.match(ci, /^    branches: \[main\]$/m);
+  assert.match(ci, /^  pull_request:$/m);
 });
 
 test("nothing on a schedule asks for a Mac", () => {
