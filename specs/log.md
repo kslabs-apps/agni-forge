@@ -1,5 +1,6 @@
 # 2026-12-16
 
+* **Update**: [Built-in self-test](self-test.md), [Issues](issues.md) `FG-030` (a Command Prompt has no prompt mark to wait for) and `FG-031` (open: an idle Git Bash tab counts as running).
 * **Update**: `.github/workflows/release.yml` and `ks-utility-bump.yml`: call `ks-utility` at `@release` with `secrets: inherit`, add `approve` job and `environment: production` on `mac` signing/release runs ([Releasing](release.md)).
 * **Update**: [Releasing](release.md): `main` is the one trunk; CI runs on pull requests and on pushes to `main`.
 * **Update**: the app is called **Agni Forge** ([Releasing](release.md), "The change of name", [First version plan](plan.md) section 1, [Issues](issues.md) `FG-029`). Older entries here and in [Progress](progress.md) keep the name they were written with.

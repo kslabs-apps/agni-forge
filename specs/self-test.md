@@ -13,7 +13,7 @@ The suite's contract is ks-utility's [self-test helpers](https://github.com/ksla
 
 | Part | File |
 |---|---|
-| Steps in the interface | `shared/src/lib/selftest.ts` (order), `selftestDelete.ts` (delete flow, folder tree, Command Prompt), `selftestUniversal.ts` (the checks every suite app has), `selftestText.ts`, `selftestKit.ts` |
+| Steps in the interface | `shared/src/lib/selftest.ts` (order), `selftestDelete.ts` (delete flow, folder tree, Command Prompt), `selftestUniversal.ts` (the checks every suite app has), `selftestText.ts`, `selftestPanes.ts` (when a shell is ready), `selftestKit.ts` |
 | Sandboxes, result, refusals | `shared/src-tauri/src/selftest/mod.rs` |
 | The window on macOS | `desktop/mac/src/selftest.rs` |
 | Required steps | `selftest-required.json` (macOS), `desktop/windows/selftest-required.json` (Windows). `scripts/test/selftest-gate.test.mjs` keeps them equal to the steps in the code |
@@ -45,6 +45,8 @@ node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/sr
 | U3 window size | `window-size` | Smallest, large, smallest: panes tile the window, nothing sticks out, the shell sees the new size |
 | U4 upgrade | `upgrade` | Starts on the settings and session that 0.5.0 wrote (`shared/src-tauri/src/selftest/v0.5.0/`, made by 0.5.0's own code): every value, tab, split and folder is back, and still there after the file is written again |
 
-`startup-confirmed` shows that the real window makes the call a fresh update waits for (`FG-026`). On Windows the delete flow runs in each PowerShell, `erased-text-…` covers `FG-023`, raw paths in the confirmation fail a step (`FG-022`), and `command-prompt` covers `FG-024`.
+`startup-confirmed` shows that the real window makes the call a fresh update waits for (`FG-026`). On Windows the delete flow runs in each PowerShell, `erased-text-…` covers `FG-023`, raw paths in the confirmation fail a step (`FG-022`), and `command-prompt` covers `FG-024` and that an update asks only while a command runs in it (`FG-028`).
 
-A failed step's reason ends with the text of the first pane. No picture is taken yet: that needs a new direct dependency per system.
+A shell with the integration is ready when it marks its prompt. Command Prompt has none, so there it is ready when its prompt is the last thing on the screen and the app's own rule for closing and updating (`pty_busy`) says that nothing runs (`FG-030`).
+
+A failed step's reason ends with the text of the first pane; a shell that does not get ready is named with the state of every pane that was waited for. No picture is taken yet: that needs a new direct dependency per system.
