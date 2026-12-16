@@ -1,4 +1,4 @@
-# KS Forge shell integration (PowerShell), passed with -EncodedCommand after the user's profile.
+# Agni Forge shell integration (PowerShell), passed with -EncodedCommand after the user's profile.
 if (-not $global:__ksfIntegrated) {
   $global:__ksfIntegrated = $true
   $global:__ksfOriginalPrompt = $function:prompt

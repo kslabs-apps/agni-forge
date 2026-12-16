@@ -1,7 +1,7 @@
 ---
 type: Specification
 title: Mac signing (D52)
-description: How KS Forge's Mac builds are signed with one free self-signed certificate so macOS privacy grants survive in-app updates, the secrets, and the build A to build B test.
+description: How Agni Forge's Mac builds are signed with one free self-signed certificate so macOS privacy grants survive in-app updates, the secrets, and the build A to build B test.
 tags: [macos, signing, tcc, release, d52]
 ---
 

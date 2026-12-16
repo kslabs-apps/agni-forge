@@ -66,7 +66,7 @@ jobs:
       verified: ${{ steps.verify.outputs.verified }}
     env:
       KSF_TAG: ${{ needs.version.outputs.tag }}
-      KSF_APP: shared/src-tauri/target/release/bundle/macos/KS Forge${{ needs.version.outputs.variant == 'dev' && ' DEV' || '' }}.app
+      KSF_APP: shared/src-tauri/target/release/bundle/macos/Agni Forge${{ needs.version.outputs.variant == 'dev' && ' DEV' || '' }}.app
       KSF_DMG: ${{ needs.version.outputs.dev-version && format('ks-forge-dev-{0}', needs.version.outputs.dev-version) || format('ks-forge-v{0}', needs.version.outputs.version) }}-macos-arm64.dmg
       # A DEV build holds the self-test (specs/self-test.md); a production build never does.
       KSF_CONFIG: ${{ needs.version.outputs.variant == 'dev' && '--config src-tauri/tauri.dev.conf.json --features ks-selftest' || '' }}
@@ -160,7 +160,7 @@ jobs:
         run: |
           (cd shared && npm run tauri build -- --bundles app --config src-tauri/tauri.dev.conf.json --features ks-selftest)
           mkdir -p release-dev
-          sh desktop/mac/make-dmg.sh "shared/src-tauri/target/release/bundle/macos/KS Forge DEV.app" "$KSF_SELFTEST_DMG"
+          sh desktop/mac/make-dmg.sh "shared/src-tauri/target/release/bundle/macos/Agni Forge DEV.app" "$KSF_SELFTEST_DMG"
       # Version and identity, install, start and clean exit of the file to release, then the DEV
       # build's self-test (ks-utility specs/release-workflow.md): publish needs no second Mac.
       - name: Verify the disk image, and the self-test
@@ -193,7 +193,7 @@ jobs:
       KSF_CONFIG: ${{ needs.version.outputs.variant == 'dev' && '--config src-tauri/tauri.dev.conf.json --features ks-selftest' || '' }}
       # The DEV build of the same commit, whose self-test must pass before anything is drafted.
       KSF_SELFTEST_SETUP: ${{ needs.version.outputs.variant != 'dev' && format('release-dev/ks-forge-dev-{0}-windows-x64-setup.exe', needs.version.outputs.version) || '' }}
-      KSF_NAME: ${{ needs.version.outputs.variant == 'dev' && 'KS Forge DEV' || 'KS Forge' }}
+      KSF_NAME: ${{ needs.version.outputs.variant == 'dev' && 'Agni Forge DEV' || 'Agni Forge' }}
       KSF_REGKEY: ${{ needs.version.outputs.variant == 'dev' && 'KSForgeDev' || 'KSForge' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -302,5 +302,5 @@ jobs:
       files: >-
         ${{ needs.version.outputs.platform != 'windows' && format('{0}-macos-arm64.dmg', needs.version.outputs.dev-version && format('ks-forge-dev-{0}', needs.version.outputs.dev-version) || format('ks-forge-v{0}', needs.version.outputs.version)) || '' }}
         ${{ needs.version.outputs.platform != 'mac' && format('{0}-windows-x64-setup.exe', needs.version.outputs.dev-version && format('ks-forge-dev-{0}', needs.version.outputs.dev-version) || format('ks-forge-v{0}', needs.version.outputs.version)) || '' }}
-      title: KS Forge ${{ needs.version.outputs.heading }}
+      title: Agni Forge ${{ needs.version.outputs.heading }}
       notes: node scripts/release-notes.mjs "$KS_TAG" > notes.md

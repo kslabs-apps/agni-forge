@@ -1,4 +1,4 @@
-# Moves KS Forge to ks-utility's newest tag the day it is released (ks-utility
+# Moves Agni Forge to ks-utility's newest tag the day it is released (ks-utility
 # specs/release-workflow.md, "Moving to the newest ks-utility"): checks out dev, moves the git
 # tag in shared/package.json and shared/src-tauri/Cargo.toml and both lock files, runs the
 # tests, and only when they pass commits "chore: move ks-utility to vX.Y.Z" to dev.

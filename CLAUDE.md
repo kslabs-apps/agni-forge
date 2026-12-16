@@ -1,6 +1,6 @@
 # ks-forge
 
-KS Forge: a fast, private terminal for macOS and Windows, with tabs, split panes, profiles, themes, a command palette and a settings screen and file. Part of KS-Suite; the suite-wide rules in the workspace `CLAUDE.md` apply.
+Agni Forge: a fast, private terminal for macOS and Windows, with tabs, split panes, profiles, themes, a command palette and a settings screen and file. Part of KS-Suite; the suite-wide rules in the workspace `CLAUDE.md` apply.
 
 ## Stack
 - Targets: `desktop/mac` (Apple silicon) and `desktop/windows` (x64, Windows 10 1809 or later). Other platform folders hold only a `.gitkeep`.
@@ -22,7 +22,7 @@ cd shared/src-tauri && cargo test        # Rust tests
 cd shared/src-tauri && cargo clippy --all-targets -- -D warnings
 cd shared && npm run tauri build -- --bundles app      # macOS .app (nsis on Windows)
 cd shared && npm run tauri build -- --bundles app --config src-tauri/tauri.dev.conf.json --features ks-selftest   # DEV app with the self-test
-node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/src-tauri/target/release/bundle/macos/KS Forge DEV.app/Contents/MacOS/ks-forge" --app ks-forge --required selftest-required.json
+node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/src-tauri/target/release/bundle/macos/Agni Forge DEV.app/Contents/MacOS/ks-forge" --app ks-forge --required selftest-required.json
 ```
 
 The self-test ([Built-in self-test](specs/self-test.md)) drives the real DEV app (upgrade from 0.5.0, a shell, splits, tabs, themes, both languages, window sizes, deletes) in temporary folders, behind all other windows, and prints `KS_SELFTEST ks-forge PASS|FAIL ...`. Production builds hold none of it. CI runs it on the installed Windows copy, and on macOS when CI is started by hand.
@@ -34,7 +34,7 @@ The self-test ([Built-in self-test](specs/self-test.md)) drives the real DEV app
 - Link between specs with relative markdown links.
 
 ## UI
-- Interface text is English and Hindi: every string is a key in `shared/src/locales/{en,hi}.json` or ks-utility's `common.*` catalogue, used with `t()` from `shared/src/lib/i18n.ts`; Rust sends message codes (`msg!`), never sentences. Hindi follows ks-utility's `specs/hindi-style.md` and its term list (KS Forge's terms approved by the owner in ks-utility v0.12.1: Pane is हिस्सा (पैनल stays right for a panel), Split is बांटें); a new term goes to ks-utility's owner session for review.
+- Interface text is English and Hindi: every string is a key in `shared/src/locales/{en,hi}.json` or ks-utility's `common.*` catalogue, used with `t()` from `shared/src/lib/i18n.ts`; Rust sends message codes (`msg!`), never sentences. Hindi follows ks-utility's `specs/hindi-style.md` and its term list (Agni Forge's terms approved by the owner in ks-utility v0.12.1: Pane is हिस्सा (पैनल stays right for a panel), Split is बांटें); a new term goes to ks-utility's owner session for review.
 - The design, themes and icon are our own. Never copy code, icons, themes, layouts or assets from other terminals (Wave, Warp, iTerm2, Windows Terminal, …).
 - The window's colours come from the active terminal theme (`--bg`, `--fg`, `--accent` in `shared/src/styles.css`).
 

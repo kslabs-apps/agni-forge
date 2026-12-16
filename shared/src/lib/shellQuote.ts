@@ -10,7 +10,7 @@ export function quoteStyleOf(insert: string): "single" | "double" {
   return insert.replace(/^~[\\/]/, "").startsWith("'") ? "single" : "double";
 }
 
-/** Maps a KS Forge profile id (zsh, bash, pwsh, powershell, cmd, git-bash, ...) to its quoting rules. */
+/** Maps a Agni Forge profile id (zsh, bash, pwsh, powershell, cmd, git-bash, ...) to its quoting rules. */
 export function shellKindForProfile(profileId: string): ShellKind {
   if (profileId === "cmd") return "cmd";
   if (profileId === "pwsh" || profileId === "powershell") return "powershell";

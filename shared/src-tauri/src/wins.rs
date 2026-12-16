@@ -35,7 +35,7 @@ impl Windows {
             r.insert(label.clone(), request);
         }
         let mut b = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-            .title(app.config().product_name.clone().unwrap_or_else(|| "KS Forge".into()))
+            .title(app.config().product_name.clone().unwrap_or_else(|| "Agni Forge".into()))
             .min_inner_size(480.0, 300.0)
             // Shown at once: a window that was never on screen may not load its page. The dark
             // background (the default theme's) avoids a white flash before the page paints.

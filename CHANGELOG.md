@@ -1,13 +1,16 @@
 # Changelog
 
-All notable changes to KS Forge. Versions follow [SemVer](https://semver.org/); the version comes from the git tag.
+All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [SemVer](https://semver.org/); the version comes from the git tag.
 
 ## [Unreleased]
 
+- **New name: Agni Forge (FG-029).** KS Forge is now called Agni Forge. Your settings, themes, profiles, history and open tabs stay, and so do the macOS permissions you gave.
+- **Install this version once by hand.** KS Forge 0.5.0 and older look for updates at the old address, so they do not find it. Later versions update themselves again.
+- **On a Mac:** drag Agni Forge into Applications and open it. Once it has opened, delete the old **KS Forge** app from Applications.
+- **On Windows:** the installer removes the old KS Forge (program, shortcuts and its entry under Installed apps) and keeps your settings. If KS Forge is open, it asks to close it first. If you had installed it in a folder of your own choice, uninstall **KS Forge** yourself under Settings > Apps > Installed apps. A taskbar pin has to be made again.
 - **Updates ask before they stop a command (FG-028):** when a command is still running in any window, **Download and install** and **Retry** ask first. **Cancel** is the default and leaves everything as it is; if a command starts during the download, the app asks again before it installs.
 - **Settings in a small window (FG-027):** the section list moves above the page, as it was meant to, and the Close button is always reachable.
-- **Mac updates install in place (FG-026):** **Download and install** now checks the release's signature, replaces KS Forge and opens it again with your windows and tabs, without the "Apple could not verify" warning or dragging the app. An update that cannot be verified is refused and the installed app stays as it is. If a new version does not start, the previous one comes back by itself, and **Retry** installs the update again when you want. Windows updates work as before.
-- **Updating to this version from 0.5.0 or older still shows the warning once,** because the old version runs that update. When macOS says it cannot verify KS Forge: choose **Done** (not Move to Bin), drag KS Forge from the disk image into Applications and choose Replace, open it, then click **Open Anyway** in System Settings > Privacy & Security. Later updates install in place.
+- **Mac updates install in place (FG-026):** **Download and install** now checks the release's signature, replaces Agni Forge and opens it again with your windows and tabs, without the "Apple could not verify" warning or dragging the app. An update that cannot be verified is refused and the installed app stays as it is. If a new version does not start, the previous one comes back by itself, and **Retry** installs the update again when you want. Windows updates work as before.
 
 ## [0.5.0] - 2026-12-16
 

@@ -42,19 +42,35 @@ These names match ks-utility's [app-update](https://github.com/kslabs-apps/ks-ut
 
 The repository moved from `kslabs-apps/agni-forge` to `kslabs-apps/agni-forge`. GitHub forwards the old API address, but a v0.1.0 copy accepts only files under `https://github.com/kslabs-apps/agni-forge/releases/download/`, so it reports no installer for v0.2.0: v0.1.0 users install v0.2.0 by hand once (the release notes say so). From v0.2.0 on, the app reads the new address.
 
+## The change of name
+
+From the first release in this repository the app is **Agni Forge** (DEV: Agni Forge DEV); up to 0.5.0 it was KS Forge. 0.5.0 and older look for updates at the old address, so this release is installed once by hand (the CHANGELOG says so).
+
+| Derived from the product name | Now | What keeps working |
+|---|---|---|
+| macOS bundle, disk image, menus, About, window title | `Agni Forge.app` | Dragged beside `KS Forge.app`; the person deletes the old one. Same identifier and certificate, so the privacy grants stay |
+| Windows program folder, shortcuts, `Uninstall\<name>` and `Software\<publisher>\<name>` keys | `%LOCALAPPDATA%\Agni Forge` | `NSIS_HOOK_PREINSTALL` in `desktop/windows/hooks.nsh` removes the old copy with its own uninstaller (`FG-029`) |
+| Windows Installer (MSI) upgrade code, which Tauri derives from the name | pinned: `dbf3af0c-2fb2-5a71-ad1c-313e64ca13a5`, the one of "KS Forge" | No MSI was ever released; it must still never change |
+| The name in the download mark and in update messages (`updates.rs`, `app.ts`) | Agni Forge | An update is matched by identifier, never by name |
+
+Not derived from it, and unchanged: the identifier `com.ks.forge`, with it the settings, session, history and WebView2 folders and the taskbar identity; the program `ks-forge`; the Explorer key `KSForge`; environment names; release file names.
+
+**In-place Mac update across names:** ks-utility finds the app in the disk image by its identifier and puts it at the path of the running one. A copy that is still called `KS Forge.app` therefore keeps that file name and becomes the new version inside (tested in `updates_test.rs`).
+
+**The old Windows copy:** only the uninstaller at exactly `%LOCALAPPDATA%\KS Forge\uninstall.exe` is run, with `/S _?=<folder>` so that the installer can wait for it. Tauri's uninstaller keeps app data when silent (only its own checkbox deletes it) and would end a running app without asking, so the hook asks first, as every update does. If it fails, the new version is installed all the same. The DEV installer has none of this. Proof on a real computer, once: `fg-checks.ps1 -UpgradeFrom ks-forge-v0.5.0-windows-x64-setup.exe -UpgradeTo <the new setup>`.
+
 ## Landing page card
 
 `ks-suite.json` in the repository root is this app's card on the KS-Suite landing page, read from `main` (the released app). It reaches `main` with each release; change it on `dev` when the platforms or description change.
 
 ## Icons
 
-Every icon is KS Forge's own, drawn by `scripts/make-icon.py` and turned into all sizes with `npm run tauri icon` (KS-Suite [App icons](https://github.com/kumasumit/ks-suite/blob/main/specs/conventions.md)): `.icns` for the app, Dock and dmg; `.ico` with 16 to 256 px for the exe, window, taskbar, jump list and, named explicitly, the NSIS installer and uninstaller; PNGs for the window. `scripts/test/icons.test.mjs` checks the files and sizes.
+Every icon is Agni Forge's own, drawn by `scripts/make-icon.py` and turned into all sizes with `npm run tauri icon` (KS-Suite [App icons](https://github.com/kumasumit/ks-suite/blob/main/specs/conventions.md)): `.icns` for the app, Dock and dmg; `.ico` with 16 to 256 px for the exe, window, taskbar, jump list and, named explicitly, the NSIS installer and uninstaller; PNGs for the window. `scripts/test/icons.test.mjs` checks the files and sizes.
 
 ## Signing
 - macOS: signed with the suite's free self-signed certificate (D52, [Mac signing](mac-signing.md)), so privacy grants survive updates; ad hoc when the secrets are absent (forks, DEV rehearsals); a release without them fails. Not notarised: the first open still needs the "unidentified developer" steps. Windows: no Authenticode yet.
 - Secrets `KS_MAC_CERT_P12_BASE64` and `KS_MAC_CERT_PASSWORD` (made by `scripts/mac/make-signing-cert.sh`). The four `ks-release` secrets are set on the repository; this desktop-only app does not use them.
 - **In-app Mac updates** (`FG-026`) need `SHA256SUMS.sig`: the publish workflow signs `SHA256SUMS` with the secret `KS_UPDATE_KEY`. A release without it still reaches the app, but the person has to drag the app from the disk image.
-- **First release with `FG-026`:** the updater of 0.5.0 and older runs that update, so macOS still warns once. Its release notes must keep the steps that are in its CHANGELOG entry (Done, drag to Applications, open, Open Anyway). Updates after it install in place.
 
 ## DEV, test, approval, production
 
@@ -62,7 +78,7 @@ The owner's rule for every KS-Suite app since 2026-11-27 ([release cycle](https:
 
 - All work is on `dev`, which starts from `main` (the latest production release).
 - A **DEV build** is a rehearsal of the release workflow on `dev` (manual run): it builds and checks both systems' files, publishes nothing, and keeps them as run artifacts for the owner to test by hand. Fixes get new DEV builds.
-- A **production tag** (`vX.Y.Z`, `mac-vX.Y.Z` or `windows-vX.Y.Z`) needs the owner's explicit approval **for that platform**, given in the conversation; approval for one platform never covers another. The only exception is a platform's first-ever release. `v0.2.3` on ks-utility v0.18.4 was KS Forge's initial-rollout release under this rule.
+- A **production tag** (`vX.Y.Z`, `mac-vX.Y.Z` or `windows-vX.Y.Z`) needs the owner's explicit approval **for that platform**, given in the conversation; approval for one platform never covers another. The only exception is a platform's first-ever release. `v0.2.3` on ks-utility v0.18.4 was Agni Forge's initial-rollout release under this rule.
 - A new ks-utility version moves the pin on `dev` (the bump workflow) but never starts a release.
 - macOS and Windows may ship unsigned; every release attaches `SHA256SUMS` and its notes record the ks-utility version (ks-utility's publish workflow adds both).
 - Nothing is committed or released while a test fails. A feature raises MINOR, a fix raises PATCH.

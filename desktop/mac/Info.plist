@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Merged into the app's Info.plist by Tauri (bundle.macOS.infoPlist in desktop/mac/tauri.conf.json).
      Folders: Finder's "Open With" and dropping a folder on the Dock icon open a tab there.
-     NSServices: "New KS Forge Tab Here" and "New KS Forge Window Here" for folders in Finder. -->
+     NSServices: "New Agni Forge Tab Here" and "New Agni Forge Window Here" for folders in Finder. -->
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key>
@@ -13,15 +13,15 @@
     <string>hi</string>
   </array>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>KS Forge needs access to your Desktop folder so the terminal can list, open and run commands on files there.</string>
+  <string>Agni Forge needs access to your Desktop folder so the terminal can list, open and run commands on files there.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>KS Forge needs access to your Documents folder so the terminal can list, open and run commands on files there.</string>
+  <string>Agni Forge needs access to your Documents folder so the terminal can list, open and run commands on files there.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>KS Forge needs access to your Downloads folder so the terminal can list, open and run commands on files there.</string>
+  <string>Agni Forge needs access to your Downloads folder so the terminal can list, open and run commands on files there.</string>
   <key>NSRemovableVolumesUsageDescription</key>
-  <string>KS Forge needs access to files on removable drives (such as USB drives and SD cards) so the terminal can list, open and run commands on files there.</string>
+  <string>Agni Forge needs access to files on removable drives (such as USB drives and SD cards) so the terminal can list, open and run commands on files there.</string>
   <key>NSNetworkVolumesUsageDescription</key>
-  <string>KS Forge needs access to files on network drives so the terminal can list, open and run commands on files there.</string>
+  <string>Agni Forge needs access to files on network drives so the terminal can list, open and run commands on files there.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
@@ -43,7 +43,7 @@
       <key>NSMenuItem</key>
       <dict>
         <key>default</key>
-        <string>New KS Forge Tab Here</string>
+        <string>New Agni Forge Tab Here</string>
       </dict>
       <key>NSMessage</key>
       <string>newTabHere</string>
@@ -61,7 +61,7 @@
       <key>NSMenuItem</key>
       <dict>
         <key>default</key>
-        <string>New KS Forge Window Here</string>
+        <string>New Agni Forge Window Here</string>
       </dict>
       <key>NSMessage</key>
       <string>newWindowHere</string>

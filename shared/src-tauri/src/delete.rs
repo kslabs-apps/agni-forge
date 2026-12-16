@@ -1,5 +1,5 @@
 //! The delete confirmation's Rust side (D51): resolving the one target, counting what is inside
-//! (bounded, never through a symlink) and moving it to the Trash or Recycle Bin. KS Forge has no
+//! (bounded, never through a symlink) and moving it to the Trash or Recycle Bin. Agni Forge has no
 //! permanent delete of its own: "Delete permanently" lets the shell run the person's command.
 //!
 //! Safety rules, kept here so one place holds them:
@@ -87,7 +87,7 @@ fn lexical_join(cwd: &Path, target: &str) -> PathBuf {
     out
 }
 
-/// Whether `path` is one KS Forge never deletes: a root, the folders directly under a root, the
+/// Whether `path` is one Agni Forge never deletes: a root, the folders directly under a root, the
 /// user's home folder and everything above it.
 pub fn is_protected(path: &Path, home: &Path) -> bool {
     let normal = path.components().filter(|c| matches!(c, Component::Normal(_))).count();

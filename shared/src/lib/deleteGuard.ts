@@ -1,5 +1,5 @@
 // The gate in front of the PTY write for a pane that has a suggested delete typed into it (D51), as a
-// pure state machine. The invariant: once KS Forge has typed a suggested delete, NO input that would
+// pure state machine. The invariant: once Agni Forge has typed a suggested delete, NO input that would
 // make the shell run the line gets through without the confirmation, and when the state is unclear it
 // holds and asks. Every route that can run a line (Enter, Ctrl+J, Ctrl+M, Ctrl+O, a paste or typed text
 // holding a line break, broadcast input) ends in `write`, so the gate lives in one place.
@@ -9,7 +9,7 @@ import { reviewDeleteLine } from "./deleteReview.ts";
 import { commandClass } from "./spaceFix.ts";
 import type { ShellKind } from "./shellQuote.ts";
 
-/** How long a held Enter waits for the typed line to show up before KS Forge asks anyway. */
+/** How long a held Enter waits for the typed line to show up before Agni Forge asks anyway. */
 export const ECHO_WAIT_MS = 700;
 
 /** Data that can make a shell run its line: CR, LF (also inside a paste), Ctrl+O and the coded Enter keys. */

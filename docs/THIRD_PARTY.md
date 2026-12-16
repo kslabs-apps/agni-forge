@@ -1,6 +1,6 @@
 # Third-party software
 
-KS Forge uses these libraries directly. Each brings its own dependencies, under the same or similarly permissive licences (`cargo tree` and `npm ls` list them). No code, theme, icon or other asset is taken from another terminal.
+Agni Forge uses these libraries directly. Each brings its own dependencies, under the same or similarly permissive licences (`cargo tree` and `npm ls` list them). No code, theme, icon or other asset is taken from another terminal.
 
 ## Rust (`shared/src-tauri/Cargo.toml`)
 

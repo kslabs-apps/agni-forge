@@ -5,7 +5,7 @@
 import { analyzeDeleteLine } from "./deleteCommand.ts";
 import type { ShellKind } from "./shellQuote.ts";
 
-/** A delete KS Forge suggested and typed into the prompt: the exact text and the folder it was for. */
+/** A delete Agni Forge suggested and typed into the prompt: the exact text and the folder it was for. */
 export interface ArmedDelete {
   inserted: string;
   cwd: string;
@@ -33,7 +33,7 @@ export type Review =
 export function reviewDeleteLine(i: ReviewInput): Review {
   const a = analyzeDeleteLine(i.line, i.shell);
   if (!a) {
-    // The exact line KS Forge typed is never let through unread.
+    // The exact line Agni Forge typed is never let through unread.
     if (i.armed && i.line === i.armed.inserted) return { kind: "unresolved", reason: "unreadable" };
     return { kind: "pass" };
   }
@@ -64,7 +64,7 @@ export function reviewAfterPlan(o: PlanOutcome, suggested: boolean, recursive: b
     if (suggested || o.kind === "dir") return { kind: "resolved" };
     return { kind: "pass" }; // a typed delete of a file or a link: as in any terminal
   }
-  // A folder KS Forge will not trash is not refused (the person's command is theirs): it is asked about,
+  // A folder Agni Forge will not trash is not refused (the person's command is theirs): it is asked about,
   // without Trash. Our lookup can differ from what the shell sees, so a recursive delete that is not
   // found here is asked about too.
   if (o.code === "error.deleteProtected") return { kind: "unresolved", reason: "protected" };

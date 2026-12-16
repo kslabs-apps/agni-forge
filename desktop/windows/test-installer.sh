@@ -6,10 +6,10 @@
 # the NSIS switch /S into a path.
 #
 #   desktop/windows/test-installer.sh <setup.exe> [product name] [registry key] [self-test]
-#   (the DEV variant: "KS Forge DEV" KSForgeDev self-test)
+#   (the DEV variant: "Agni Forge DEV" KSForgeDev self-test)
 set -eu
 SETUP=${1:?installer}
-NAME=${2:-KS Forge}
+NAME=${2:-Agni Forge}
 KEY=${3:-KSForge}
 SELFTEST=${4:-}
 DIR="$LOCALAPPDATA/$NAME"
@@ -21,7 +21,7 @@ for i in $(seq 1 60); do [ -f "$EXE" ] && break; sleep 1; done
 [ -f "$EXE" ] || { echo "::error::not installed: $EXE"; ls -la "$DIR" 2>/dev/null || true; exit 1; }
 [ -f "$DIR/uninstall.exe" ] || { echo "::error::no uninstaller"; exit 1; }
 echo "installed: $EXE"
-# File Explorer's "Open in KS Forge" (desktop/windows/hooks.nsh).
+# File Explorer's "Open in Agni Forge" (desktop/windows/hooks.nsh).
 MSYS2_ARG_CONV_EXCL="*" reg query "HKCU\Software\Classes\Directory\shell\\$KEY\command" /ve | grep -q -- '-d' || { echo "::error::Open in $NAME is not registered"; exit 1; }
 echo "explorer menu: registered"
 

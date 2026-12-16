@@ -730,7 +730,7 @@ function About() {
       <div className="about-head">
         <img src="/icon.png" alt="" width={56} height={56} />
         <div>
-          <strong>{info?.dev ? "KS Forge DEV" : "KS Forge"}</strong>
+          <strong>{info?.dev ? "Agni Forge DEV" : "Agni Forge"}</strong>
           <p className="muted">{info && info.version !== "0.0.0" ? t("about.version", { version: info.version }) : t("common.appUpdate.dev")}</p>
         </div>
       </div>

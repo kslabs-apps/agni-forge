@@ -183,7 +183,7 @@ test("a failed import still names the keychain (so it is deleted) and says nothi
 });
 
 function fakeApp() {
-  const app = join(mkdtempSync(join(tmpdir(), "ksf-app-")), "KS Forge.app");
+  const app = join(mkdtempSync(join(tmpdir(), "ksf-app-")), "Agni Forge.app");
   const c = join(app, "Contents");
   const fw = join(c, "Frameworks", "X.framework", "Versions", "A");
   mkdirSync(join(c, "MacOS"), { recursive: true });

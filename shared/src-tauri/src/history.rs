@@ -98,7 +98,7 @@ impl HistoryStore {
         let _ = fs::remove_file(&self.path);
     }
 
-    /// Read-only Day-1 import from existing shell history files when KS Forge history is empty.
+    /// Read-only Day-1 import from existing shell history files when Agni Forge history is empty.
     pub fn import_shell_histories_if_empty(&self, home: &Path) -> usize {
         let Ok(mut list) = self.entries.lock() else { return 0 };
         if !list.is_empty() {
@@ -158,7 +158,7 @@ fn load_jsonl(path: &Path) -> Vec<HistoryEntry> {
     out
 }
 
-/// Detects inline secrets/tokens/passwords so they are never persisted in KS Forge history.
+/// Detects inline secrets/tokens/passwords so they are never persisted in Agni Forge history.
 pub fn contains_secret(cmd: &str) -> bool {
     let lower = cmd.to_ascii_lowercase();
     const PATTERNS: &[&str] = &[

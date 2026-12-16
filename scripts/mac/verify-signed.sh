@@ -3,7 +3,7 @@
 # designated requirement names the app's identifier and THIS certificate (not a cdhash, which would
 # change with every build and lose the macOS privacy grants). Ad hoc mode: says so.
 #
-#   scripts/mac/verify-signed.sh "<path>/KS Forge.app" [identity]
+#   scripts/mac/verify-signed.sh "<path>/Agni Forge.app" [identity]
 set -eu
 APP=${1:?app bundle}
 ID=${2:--}

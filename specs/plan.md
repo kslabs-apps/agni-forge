@@ -3,7 +3,7 @@ type: Plan
 title: First version plan
 description: The plan for the suite's modern terminal for macOS and Windows: name, stack with reasons, the first version's features, what waits for later, languages, updates, packaging and the release steps.
 tags: [plan, terminal, stack, tauri, rust, pty, conpty, xterm, release]
-status: approved by the owner on 2026-11-24 (name KS Forge, Rust/Tauri stack); v0.1.0 built
+status: approved by the owner on 2026-11-24 (as KS Forge, Rust/Tauri stack); v0.1.0 built
 ---
 
 # First version plan
@@ -14,7 +14,7 @@ The reference terminals (Wave Terminal, Warp, the "terminal stack" article) are 
 
 ## 1. Name
 
-**KS Forge**, chosen by the owner on 2026-11-24: repository `ks-forge`, bundle identifier and package root `com.ks.forge`. A forge is where tools are made and shaped: a power tool you shape to your own hands.
+**Agni Forge**, since 2026-12-16; up to 0.5.0 **KS Forge**, chosen by the owner on 2026-11-24. Only what people see changed ([Releasing](release.md#the-change-of-name)). Repository `ks-forge` (on GitHub `agni-forge`), bundle identifier and package root `com.ks.forge`. A forge is where tools are made and shaped: a power tool you shape to your own hands.
 
 ## 2. Stack (owner's decision: needs an exception to the Kotlin rule)
 
@@ -105,7 +105,7 @@ The suite's platform folders all exist: `tv/google-tv/`, `mobile/android/`, `mob
 
 ## 9. Steps
 
-1. **Owner:** pick the name *(done: KS Forge)* and approve this plan and the stack exception *(done, 2026-11-24)*.
+1. **Owner:** pick the name *(done: KS Forge, then Agni Forge)* and approve this plan and the stack exception *(done, 2026-11-24)*.
 2. Rename the folder *(done)*, create the GitHub repository *(done)*, the owner sets the four signing secrets *(waiting)*; add the app to the workspace `.gitignore`, `CLAUDE.md`, `specs/platform-folders.md`, `specs/testing.md` and `specs/conventions.md`.
 3. Scaffold on `dev`: platform folders, Tauri app in `shared/`, ks-utility pinned, CLAUDE.md, graphify setup, CI. *(done)*
 4. PTY core (Rust) with tests; one terminal in one window, on macOS. *(done)*

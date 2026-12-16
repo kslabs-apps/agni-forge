@@ -1,4 +1,4 @@
-//! KS Forge: the Tauri side. Terminal sessions (PTY / ConPTY), the shells found here, shell
+//! Agni Forge: the Tauri side. Terminal sessions (PTY / ConPTY), the shells found here, shell
 //! integration, the settings file, the clipboard, links and app updates. Everything the
 //! user sees is in the interface (`shared/src`).
 
@@ -267,7 +267,7 @@ async fn delete_plan(app: State<'_, App>, cwd: String, target: String) -> Result
         .map_err(|e| msg!("error.deleteFailed", detail = e))?
 }
 
-/// Moves the confirmed target to the Trash or Recycle Bin. KS Forge has no delete of its own.
+/// Moves the confirmed target to the Trash or Recycle Bin. Agni Forge has no delete of its own.
 #[tauri::command]
 async fn delete_trash(app: State<'_, App>, cwd: String, target: String, kind: String) -> Result<(), Msg> {
     let home = app.home.clone();
@@ -640,7 +640,7 @@ pub fn run() {
     confirm::on_start();
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default();
-    // Windows: a second launch (Explorer's "Open in KS Forge", the jump list, a shortcut)
+    // Windows: a second launch (Explorer's "Open in Agni Forge", the jump list, a shortcut)
     // opens a tab in the running app. An elevated copy stays on its own.
     #[cfg(windows)]
     if !platform::is_elevated_copy() {
@@ -845,7 +845,7 @@ pub fn run() {
             selftest::selftest_resize,
         ])
         .build(context)
-        .expect("error while building KS Forge");
+        .expect("error while building Agni Forge");
     #[cfg(all(feature = "ks-selftest", target_os = "macos"))]
     if selftest::active() {
         app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
@@ -853,7 +853,7 @@ pub fn run() {
     }
     app.run(|app, event| match event {
         tauri::RunEvent::Exit => app.state::<App>().ptys.kill_all(),
-        // Folders opened with KS Forge in Finder, or dropped on its Dock icon.
+        // Folders opened with Agni Forge in Finder, or dropped on its Dock icon.
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Opened { urls } => {
             for url in urls {

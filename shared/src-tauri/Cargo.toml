@@ -2,7 +2,7 @@
 name = "ks-forge"
 # Placeholder. Release builds take the version from the git tag (CLAUDE.md).
 version = "0.0.0"
-description = "KS Forge"
+description = "Agni Forge"
 authors = ["Kumar Sumit"]
 license = "MIT"
 edition = "2024"

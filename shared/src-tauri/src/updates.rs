@@ -38,7 +38,7 @@ pub const REPO: &str = "kslabs-apps/agni-forge";
 /// gets this far: it has no update to install.
 const BUNDLE_ID: &str = "com.ks.forge";
 /// The app's name, as the downloader in the update's quarantine mark (macOS).
-const APP_NAME: &str = "KS Forge";
+const APP_NAME: &str = "Agni Forge";
 const STATE_FILE: &str = "app-update.json";
 const TIMEOUT: Duration = Duration::from_secs(30);
 

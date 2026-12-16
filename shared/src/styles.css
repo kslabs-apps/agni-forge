@@ -1,4 +1,4 @@
-/* KS Forge: the window takes its colours from the terminal theme (--bg, --fg, --accent,
+/* Agni Forge: the window takes its colours from the terminal theme (--bg, --fg, --accent,
    set by app.ts), so the chrome and the terminal always match. */
 :root {
   --bg: #14121f;

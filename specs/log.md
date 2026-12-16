@@ -1,5 +1,6 @@
 # 2026-12-16
 
+* **Update**: the app is called **Agni Forge** ([Releasing](release.md), "The change of name", [First version plan](plan.md) section 1, [Issues](issues.md) `FG-029`). Older entries here and in [Progress](progress.md) keep the name they were written with.
 * **Update**: [First version plan](plan.md) (section 6), [Issues](issues.md) `FG-028`: an update asks before it stops a running command.
 * **Add**: [Built-in self-test](self-test.md): the suite's contract (`KS_SELFTEST`, required steps, DEV builds only, no focus), with [Releasing](release.md) on `verify-installer` and the self-test gate; [Issues](issues.md) `FG-027`.
 * **Update**: [Releasing](release.md), [First version plan](plan.md) (Packaging): a push starts no macOS job; CI runs on macOS only by hand, and a DEV rehearsal skips its Mac tests only after such a run.

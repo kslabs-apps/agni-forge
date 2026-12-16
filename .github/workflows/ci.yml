@@ -74,7 +74,7 @@ jobs:
         run: npm run tauri build -- --bundles app --config src-tauri/tauri.dev.conf.json --features ks-selftest
       - name: Self-test of the built app (macOS)
         if: runner.os == 'macOS'
-        run: node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/src-tauri/target/release/bundle/macos/KS Forge DEV.app/Contents/MacOS/ks-forge" --app ks-forge --required selftest-required.json --timeout 300
+        run: node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/src-tauri/target/release/bundle/macos/Agni Forge DEV.app/Contents/MacOS/ks-forge" --app ks-forge --required selftest-required.json --timeout 300
       - name: Build the DEV installer (Windows)
         if: runner.os == 'Windows'
         working-directory: shared
@@ -85,7 +85,7 @@ jobs:
           set -- shared/src-tauri/target/release/bundle/nsis/*-setup.exe
           [ $# -eq 1 ] && [ -f "$1" ] || { echo "::error::expected one installer, found: $*"; exit 1; }
           mkdir -p out && cp "$1" out/ks-forge-dev-windows-x64-setup.exe
-          sh desktop/windows/test-installer.sh out/ks-forge-dev-windows-x64-setup.exe "KS Forge DEV" KSForgeDev self-test
+          sh desktop/windows/test-installer.sh out/ks-forge-dev-windows-x64-setup.exe "Agni Forge DEV" KSForgeDev self-test
       - name: Keep the unsigned installer (Windows)
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -25,7 +25,7 @@ async function pressInstall(install: () => Promise<string>) {
       install: install as () => Promise<Opened>,
       errorNote: (e) => ({ key: (e as { code: string }).code }),
     },
-    "KS Forge",
+    "Agni Forge",
   );
   await store.checkNow();
   const delay = quitDelay(await store.installNow());

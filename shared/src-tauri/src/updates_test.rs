@@ -98,7 +98,7 @@ mod mac {
 
     /// A bundle whose program is a script that stays up for a moment.
     fn bundle(dir: &Path, id: &str, version: &str) -> PathBuf {
-        let app = dir.join("KS Forge.app");
+        let app = dir.join("Agni Forge.app");
         fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
         let plist = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{id}</string><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>"#
@@ -180,7 +180,7 @@ mod mac {
             bundle(&image, release.id.unwrap_or(ID), release.version.unwrap_or("0.6.0"));
             let dmg = folder.0.join("made.dmg");
             // `makehybrid` attaches no device; `create` can leave its own attached when tests run side by side.
-            run("/usr/bin/hdiutil", &["makehybrid", "-quiet", "-hfs", "-default-volume-name", "KS Forge Test", "-o", &dmg.to_string_lossy(), &image.to_string_lossy()]);
+            run("/usr/bin/hdiutil", &["makehybrid", "-quiet", "-hfs", "-default-volume-name", "Agni Forge Test", "-o", &dmg.to_string_lossy(), &image.to_string_lossy()]);
             let sha = if release.wrong_sum { "0".repeat(64) } else { sha256_file(&dmg).unwrap() };
             let mut sums = format!("{sha}  {DMG}\n").into_bytes();
             let (public, signature) = sign(&folder.0, &sums);
@@ -284,9 +284,22 @@ mod mac {
         assert_eq!(case.version(), "0.5.0", "nothing is replaced while the app runs");
         case.swap(true);
         assert_eq!(case.version(), "0.6.0");
-        assert_eq!(case.names(), ["KS Forge.app"], "no previous copy or state file stays");
+        assert_eq!(case.names(), ["Agni Forge.app"], "no previous copy or state file stays");
         assert!(!quarantine_remains(&case.installed), "Gatekeeper is not asked again");
         assert_eq!(fs::read_to_string(&settings).unwrap(), "{}");
+    }
+
+    // issue: FG-029
+    #[tokio::test]
+    async fn an_update_under_the_new_name_replaces_an_app_that_still_has_the_old_file_name() {
+        let mut case = Case::new("renamed", Release::default());
+        let old = case.installed.with_file_name("KS Forge.app");
+        fs::rename(&case.installed, &old).unwrap();
+        case.installed = old;
+        assert_eq!(case.install(false).await, Ok("installing"));
+        case.swap(true);
+        assert_eq!(case.version(), "0.6.0");
+        assert_eq!(case.names(), ["KS Forge.app"], "the file keeps its name, and there is one app");
     }
 
     // issue: FG-026
@@ -343,7 +356,7 @@ mod mac {
         assert_eq!(case.install(false).await, Ok("installing"));
         case.swap(false);
         assert_eq!(case.version(), "0.5.0", "the previous app is back");
-        assert_eq!(case.names(), ["KS Forge.app"]);
+        assert_eq!(case.names(), ["Agni Forge.app"]);
         let before = case.applications();
         assert_eq!(case.install(false).await, Err(msg!("update.previouslyFailed", version = "0.6.0")));
         assert_eq!(case.applications(), before);

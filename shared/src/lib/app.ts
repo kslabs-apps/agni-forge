@@ -136,14 +136,14 @@ export interface FixHint {
 
 /**
  * The confirmation before a delete (D51). `resolved`: one known target, with counts; Trash and
- * red button are both offered. `unresolved`: KS Forge cannot tell what the command deletes
- * (see `reason`, also a folder KS Forge will not trash); Trash is not offered. In both modes the red
+ * red button are both offered. `unresolved`: Agni Forge cannot tell what the command deletes
+ * (see `reason`, also a folder Agni Forge will not trash); Trash is not offered. In both modes the red
  * button only lets the shell run the confirmed line, exactly as typed.
  */
 export interface DeleteConfirm {
   paneId: string;
   line: string;
-  /** The command shown: the line, or what KS Forge typed when the prompt could not be read. */
+  /** The command shown: the line, or what Agni Forge typed when the prompt could not be read. */
   shown: string;
   /** What followed the cursor when the confirmation opened. */
   rest: string;
@@ -308,7 +308,7 @@ export class App {
         errorNote: (e, during) =>
           isMsg(e) ? { key: e.code, params: e.params } : { key: during === "check" ? "common.appUpdate.checkFailed" : "common.appUpdate.installFailed", params: { detail: errorText(e) } },
       },
-      "KS Forge",
+      "Agni Forge",
     );
   }
 
@@ -1506,7 +1506,7 @@ export class App {
     else this.showToast(t("delete.lineChanged"));
   }
 
-  /** "Move to Trash" (Recycle Bin on Windows): only for a target KS Forge resolved; never a permanent delete. */
+  /** "Move to Trash" (Recycle Bin on Windows): only for a target Agni Forge resolved; never a permanent delete. */
   async confirmTrash(): Promise<void> {
     const c = this.state.deleteConfirm;
     const session = c ? this.sessions.get(c.paneId) : undefined;
@@ -1577,7 +1577,7 @@ export class App {
       const tab = this.state.tabs.find((x) => L.contains(x.root, session.id));
       const seconds = Math.round(ms / 1000);
       sendNotification({
-        title: tab ? this.tabTitle(tab) : "KS Forge",
+        title: tab ? this.tabTitle(tab) : "Agni Forge",
         body: code === 0 ? t("notify.done", { seconds }) : t("notify.failed", { seconds, code }),
       });
     } catch {
@@ -1718,7 +1718,7 @@ export class App {
 
   private updateWindowTitle(): void {
     const tab = this.tab;
-    const name = this.state.info?.dev ? "KS Forge DEV" : "KS Forge";
+    const name = this.state.info?.dev ? "Agni Forge DEV" : "Agni Forge";
     const title = tab ? `${this.tabTitle(tab)} — ${name}` : name;
     void getCurrentWindow().setTitle(title).catch(() => {});
   }

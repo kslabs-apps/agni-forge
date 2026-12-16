@@ -27,7 +27,7 @@ The suite's contract is ks-utility's [self-test helpers](https://github.com/ksla
 
 ```bash
 cd shared && npm run tauri build -- --bundles app --config src-tauri/tauri.dev.conf.json --features ks-selftest
-node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/src-tauri/target/release/bundle/macos/KS Forge DEV.app/Contents/MacOS/ks-forge" --app ks-forge --required selftest-required.json
+node shared/node_modules/ks-utility/typescript/tools/run-selftest.mjs "shared/src-tauri/target/release/bundle/macos/Agni Forge DEV.app/Contents/MacOS/ks-forge" --app ks-forge --required selftest-required.json
 ```
 
 ## What it never touches
