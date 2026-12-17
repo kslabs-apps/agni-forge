@@ -565,7 +565,9 @@ export class Session implements WebglOwner {
     const buf = this.term.buffer.active;
     const y = buf.baseY + buf.cursorY;
     const after = (buf.getLine(y)?.translateToString(true) ?? "").slice(buf.cursorX);
-    return tailIsEnd(after, buf.getLine(y + 1)?.isWrapped ?? false);
+    let below = "";
+    for (let i = y + 1; buf.getLine(i)?.isWrapped; i++) below += buf.getLine(i)!.translateToString(true);
+    return tailIsEnd(after, below);
   }
 
   /** Pixel geometry of the active terminal cursor relative to `.pane-host`. */
@@ -610,6 +612,8 @@ export class Session implements WebglOwner {
     this._blocks = [];
     this.lastErrorAnchor = null;
     this.lastErrorViewportY = null;
+    // What the shell is told: the pane may change its size while the shell starts (a quick second split).
+    const size = { cols: this.term.cols, rows: this.term.rows };
     try {
       this.ptyId = await api.spawn(
         {
@@ -618,8 +622,7 @@ export class Session implements WebglOwner {
           cwd: this.cwd || this.profile.cwd,
           env: this.profile.env,
           shellIntegration: this.profile.shellIntegration,
-          cols: this.term.cols,
-          rows: this.term.rows,
+          ...size,
         },
         (bytes) => {
           if (!this.hasOutput) {
@@ -631,7 +634,8 @@ export class Session implements WebglOwner {
           });
         },
       );
-      this.lastSize = { cols: this.term.cols, rows: this.term.rows };
+      this.lastSize = size;
+      this.fitNow(); // sends the new size if it changed meanwhile (FG-035)
       if (this.pendingInput) {
         const input = this.pendingInput;
         this.pendingInput = "";

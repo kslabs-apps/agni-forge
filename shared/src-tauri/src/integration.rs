@@ -219,6 +219,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // issue: FG-034
+    #[test]
+    fn powershell_hook_sends_the_consoles_row_after_a_line_that_fills_its_row() {
+        let edge = PWSH.find("$edge = [Console]::CursorLeft -eq 0").unwrap();
+        let accept = PWSH.find("::AcceptLine()").unwrap();
+        let mark = PWSH.find("\"$up$([char]27)]633;E;$safe$([char]7)$back\"").unwrap();
+        let start = PWSH.rfind("]133;C$").unwrap();
+        assert!(edge < accept && accept < mark && mark < start, "asked before Enter; a mark behind each move");
+        assert!(PWSH.contains("$up = \"$([char]27)[$($row - 2);3H\"") && PWSH.contains("$back = \"$([char]27)[$row;1H\""));
+    }
+
     // issue: FG-002
     #[test]
     fn powershell_hook_avoids_unsupported_chord_flag_on_get_key_handler() {

@@ -151,6 +151,19 @@ test("FG-015 the popup always fits a narrow pane and keeps inside it", () => {
   assert.equal(popupGeometry({ left: 0, top: 10, cellHeight: 18 }, 900, 500, 3).width, 380);
 });
 
+// issue: FG-033
+test("FG-033 the popup and the drop-down stay inside a pane narrower than their usual minimum", () => {
+  for (const hostW of [60, 79, 96, 104, 111, 112]) {
+    for (const left of [0, 20, hostW]) {
+      const at = { left, top: 100, cellHeight: 18 };
+      for (const g of [popupGeometry(at, hostW, 400, 6), fixMenuGeometry(at, hostW, 400, ["rm x"])]) {
+        assert.ok(g.left >= 0 && g.left + g.width <= hostW, `width ${hostW} from ${left}: ${JSON.stringify(g)}`);
+      }
+    }
+  }
+  assert.deepEqual([popupGeometry({ left: 0, top: 10, cellHeight: 18 }, 900, 500, 3).left, popupGeometry({ left: 899, top: 10, cellHeight: 18 }, 900, 500, 3).left], [8, 512]);
+});
+
 // issue: FG-015
 test("FG-015 the popup goes above the cursor near the bottom and shrinks to the room it has", () => {
   const low = popupGeometry({ left: 20, top: 360, cellHeight: 18 }, 600, 400, 12);

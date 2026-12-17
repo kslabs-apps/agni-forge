@@ -37,6 +37,15 @@ function bringsDelete(data: string, early: string, c: GuardContext): boolean {
   });
 }
 
+/**
+ * Whether a recursive delete stands behind a gap in the line. The console can draw a wrapped line twice, its
+ * beginning and then the whole line a row further down (FG-034): the reading then starts with a piece of a word
+ * that is no command, although Enter runs the delete. Asking once too often is the safe side.
+ */
+function deleteBehindGap(line: string, shell: ShellKind): boolean {
+  return [...line.matchAll(/\S\s{2,}(?=\S)/g)].some((m) => analyzeDeleteLine(line.slice(m.index + m[0].length), shell)?.recursive === true);
+}
+
 export interface GuardContext {
   /** What the prompt reads right now (`getPromptInput`; "" also when it cannot be read). */
   reading: string;
@@ -158,6 +167,7 @@ export class DeleteGuard {
       if (analyzeDeleteLine(r, c.shell)) return { kind: "review", line: r };
       if (a.inserted.startsWith(r)) return { kind: "review", line: r, forced: "unclear" };
       if (commandClass(r, c.shell) === "delete") return { kind: "review", line: r, forced: "unreadable" };
+      if (deleteBehindGap(r, c.shell)) return { kind: "review", line: r, forced: "unclear" };
       // Another command was typed in its place: the suggestion is over.
       this.armed = null;
       if (!WRAPPED_PASTE.test(data) && bringsDelete(data, early, c)) return { kind: "refuse" };
@@ -165,6 +175,7 @@ export class DeleteGuard {
     if (c.typedOn && c.atPrompt && !WRAPPED_PASTE.test(data) && bringsDelete(data, early, c)) return { kind: "refuse" };
     if (!c.typedOn || !c.atPrompt || !(c.reading + c.rest).trim()) return { kind: "allow" };
     if (!c.atEnd && analyzeDeleteLine(c.reading + c.rest, c.shell)) return { kind: "review", line: c.reading, forced: "unclear" };
+    if (!analyzeDeleteLine(c.reading, c.shell) && deleteBehindGap(c.reading, c.shell)) return { kind: "review", line: c.reading, forced: "unclear" };
     const quick = reviewDeleteLine({ line: c.reading, shell: c.shell, armed: null, typedOn: true, cwd: c.cwd, nested: false, atEnd: c.atEnd });
     return quick.kind === "pass" ? { kind: "allow" } : { kind: "review", line: c.reading };
   }

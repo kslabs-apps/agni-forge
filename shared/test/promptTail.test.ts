@@ -4,15 +4,22 @@ import { tailIsEnd } from "../src/lib/promptTail.ts";
 
 // issue: FG-023
 test("blanks a shell wrote over erased text are not text after the cursor", () => {
-  assert.equal(tailIsEnd("", false), true);
-  assert.equal(tailIsEnd(" ", false), true);
-  assert.equal(tailIsEnd("      ", false), true);
-  assert.equal(tailIsEnd("     main 12:30", false), true, "a prompt on the right");
+  assert.equal(tailIsEnd("", ""), true);
+  assert.equal(tailIsEnd(" ", ""), true);
+  assert.equal(tailIsEnd("      ", ""), true);
+  assert.equal(tailIsEnd("     main 12:30", ""), true, "a prompt on the right");
 });
 
 test("text after the cursor, on this row or continued on the next, is never the end", () => {
-  assert.equal(tailIsEnd("x", false), false);
-  assert.equal(tailIsEnd(" other", false), false);
-  assert.equal(tailIsEnd(" ", true), false);
-  assert.equal(tailIsEnd("      ", true), false);
+  assert.equal(tailIsEnd("x", ""), false);
+  assert.equal(tailIsEnd(" other", ""), false);
+  assert.equal(tailIsEnd(" ", "ing"), false);
+  assert.equal(tailIsEnd("      ", "  rest"), false);
+});
+
+// issue: FG-032
+test("the blank rest of a longer line that wrapped and was erased is the end", () => {
+  assert.equal(tailIsEnd(" ", "          "), true);
+  assert.equal(tailIsEnd("      ", "   "), true);
+  assert.equal(tailIsEnd("      ", "   x"), false);
 });

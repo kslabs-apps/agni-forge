@@ -12,6 +12,8 @@ use crate::fs_watch::{self, FileWatchHandle};
 
 pub struct WatchedFile {
     path: PathBuf,
+    /// What the file held at our last read or write. Held while the file itself is read or written, or the watcher
+    /// could take a write of our own for an outside edit and bring an older setting back (FG-036).
     last: Mutex<Option<String>>,
     focused: Arc<AtomicBool>,
     handle: Mutex<Option<FileWatchHandle>>,
@@ -26,12 +28,15 @@ impl WatchedFile {
         &self.path
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Reads the file's text, or None when it does not exist yet.
     pub fn read(&self) -> Option<String> {
+        let mut last = self.lock();
         let text = std::fs::read_to_string(&self.path).ok()?;
-        if let Ok(mut l) = self.last.lock() {
-            *l = Some(text.clone());
-        }
+        *last = Some(text.clone());
         Some(text)
     }
 
@@ -40,17 +45,16 @@ impl WatchedFile {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        let mut last = self.lock();
         ks_utility::atomic::write_atomic(&self.path, text.as_bytes())?;
-        if let Ok(mut l) = self.last.lock() {
-            *l = Some(text.to_string());
-        }
+        *last = Some(text.to_string());
         Ok(())
     }
 
     /// Returns the new text when the file changed on disk since our last read or write.
     pub fn changed(&self) -> Option<String> {
+        let mut last = self.lock();
         let text = std::fs::read_to_string(&self.path).ok()?;
-        let mut last = self.last.lock().ok()?;
         if last.as_deref() == Some(text.as_str()) {
             return None;
         }
@@ -96,6 +100,29 @@ mod tests {
         assert_eq!(f.changed().as_deref(), Some("{\"a\":2}"));
         assert_eq!(f.changed(), None);
         assert_eq!(f.read().as_deref(), Some("{\"a\":2}"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // issue: FG-036
+    #[test]
+    fn fg036_a_write_during_the_watchers_look_is_never_reported_as_an_outside_edit() {
+        let dir = std::env::temp_dir().join(format!("ksforge-watched-race-{}", std::process::id()));
+        let f = Arc::new(WatchedFile::new(dir.join("test.json"), Arc::new(AtomicBool::new(true))));
+        f.write("0").unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let (g, stop) = (Arc::clone(&f), Arc::clone(&done));
+        let watcher = std::thread::spawn(move || {
+            let mut reported = Vec::new();
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                reported.extend(g.changed());
+            }
+            reported
+        });
+        for n in 1..=400 {
+            f.write(&n.to_string()).unwrap();
+        }
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(watcher.join().unwrap(), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

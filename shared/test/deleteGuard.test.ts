@@ -410,3 +410,36 @@ test("FG-012 ordinary pastes that only mention or do a small delete are not refu
     assert.equal(p.refused.length, 0, data);
   }
 });
+
+// issue: FG-034
+test("FG-034 a line the console drew twice never runs a delete without asking", () => {
+  const twice = `rm -r "KS Pro                    ${LINE}`;
+  const suggested = pane();
+  suggested.gate.guard.arm(LINE, "/w");
+  suggested.show(twice);
+  suggested.write("\r");
+  suggested.advance(ECHO_WAIT_MS + 50);
+  assert.deepEqual([suggested.pty, suggested.reviews], [[], [{ line: "", forced: "echo" }]], "never read as typed");
+
+  // Read well once, then redrawn; and a typed one whose first piece is no command.
+  for (const piece of ["r", 'rm -r "KS Pro', LINE]) {
+    const seen = pane();
+    seen.gate.guard.arm(LINE, "/w");
+    seen.show(LINE);
+    seen.show(`${piece}                    ${LINE}`);
+    seen.write("\r");
+    assert.deepEqual([seen.pty, seen.reviews.length], [[], 1], `suggested, ${piece}`);
+    const typed = pane({ typedOn: true });
+    typed.show(`${piece}                    ${LINE}`);
+    typed.write("\r");
+    assert.deepEqual([typed.pty, typed.reviews.length], [[], 1], `typed, ${piece}`);
+  }
+  // No single target is ever taken from such a line, so Move to Trash is not offered for a wrong one.
+  for (const [line, shell] of [[twice, "posix"], [`rm -r KS            rm -r KS2`, "posix"], ["Remove-Item -Recurse 'KS T      Remove-Item -Recurse 'KS Trash'", "powershell"]] as const) {
+    assert.equal(reviewDeleteLine({ line, shell, armed: null, typedOn: true, cwd: "/w", nested: false, atEnd: true }).kind, "unresolved", line);
+  }
+  const plain = pane({ typedOn: true });
+  plain.show("ls   -la   docs");
+  plain.write("\r");
+  assert.deepEqual(plain.pty, ["\r"]);
+});
