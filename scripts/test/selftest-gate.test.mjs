@@ -66,17 +66,15 @@ test("check-no-selftest finds the word in a name, a page and a program", () => {
   }
 });
 
-test("a release asks for the self-test of the DEV build and proves the released app has none", () => {
+test("a release builds once, runs no self-test on GitHub and proves the released app has none", () => {
   const wf = read(".github", "workflows", "release.yml");
   const [mac, windows] = wf.split("\n  mac:\n")[1].split("\n  publish:\n")[0].split("\n  windows:\n");
-  for (const [name, job, dist] of [["mac", mac, "KSF_SELFTEST_DMG"], ["windows", windows, "KSF_SELFTEST_SETUP"]]) {
+  for (const [name, job] of [["mac", mac], ["windows", windows]]) {
     assert.match(job, /verified: \$\{\{ steps\.verify\.outputs\.verified \}\}/, name);
     assert.match(job, /uses: kslabs-apps\/ks-utility\/\.github\/actions\/verify-installer@release/, name);
-    assert.match(job, new RegExp(`self-test-file: \\$\\{\\{ env\\.${dist} \\}\\}`), name);
     assert.match(job, /check-no-selftest\.mjs shared\/dist /, name);
-    assert.ok(job.indexOf("check-no-selftest") < job.indexOf("--features ks-selftest)"), `${name}: the production interface is read before the DEV build replaces it`);
+    assert.equal(job.split("npm run tauri build").length, 2, `${name}: one build`);
   }
-  assert.match(windows, /self-test-required: desktop\/windows\/selftest-required\.json/);
+  assert.doesNotMatch(wf, /self-test-(app|file)|require-self-test/);
   assert.match(wf, /verified: \$\{\{ needs\.mac\.outputs\.verified \}\}\$\{\{ needs\.windows\.outputs\.verified \}\}/);
-  assert.match(wf, /require-self-test: \$\{\{ needs\.version\.outputs\.variant == 'prod' \}\}/);
 });
