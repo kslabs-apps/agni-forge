@@ -34,10 +34,26 @@ if (-not $global:__ksfIntegrated) {
           $line = $null
           $cursor = $null
           [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+          # A line that ends exactly at the right edge leaves the Windows console one row further down than the line
+          # breaks it sends say, and later redraws land on the wrong row (FG-034). The console sends a full
+          # position only for a move that is more than one row down, and drops what no mark follows: so up to the line,
+          # the mark, and back down.
+          $up = ''
+          $back = ''
+          $edge = $false
+          if ($line -and $env:OS -eq 'Windows_NT') {
+            [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($line.Length)
+            $edge = [Console]::CursorLeft -eq 0
+          }
           [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
+          $row = [Console]::CursorTop - [Console]::WindowTop + 1
+          if ($edge -and $row -gt 2) {
+            $up = "$([char]27)[$($row - 2);3H"
+            $back = "$([char]27)[$row;1H"
+          }
           if ($line) {
             $safe = ($line -replace '[\x00-\x1f]', ' ')
-            [Console]::Write("$([char]27)]633;E;$safe$([char]7)")
+            [Console]::Write("$up$([char]27)]633;E;$safe$([char]7)$back")
           }
           [Console]::Write("$([char]27)]133;C$([char]7)")
         }

@@ -126,6 +126,9 @@ export async function languageSwitch(): Promise<void> {
     await openSection("general");
     choose(find("#language") as HTMLSelectElement, language);
     await until(`language ${language}`, () => document.documentElement.lang === language);
+    // The page's language is set before the interface is drawn again: wait for its title, not for a time (FG-037).
+    const title = String((language === "hi" ? hi : en)["common.settings"]);
+    await until(`the settings drawn in ${language}`, () => shownTexts(find(".settings")).includes(title));
     const problems: string[] = [];
     await everyScreen((root, what) => {
       problems.push(...wrongLanguage(shownTexts(root), language, en, hi).map((p) => `${what}: ${p}`));

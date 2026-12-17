@@ -358,53 +358,115 @@ mod tests {
         assert_eq!(code, 3);
     }
 
+    /// A shell on a real ConPTY, watched by what it prints and whether it counts as running something.
+    #[cfg(windows)]
+    struct Live {
+        ptys: Arc<Ptys>,
+        id: u32,
+        rx: mpsc::Receiver<Vec<u8>>,
+        out: Vec<u8>,
+        answered: bool,
+    }
+
+    #[cfg(windows)]
+    impl Live {
+        fn start(program: &str, args: &[&str]) -> Self {
+            let ptys = Arc::new(Ptys::default());
+            let home = std::env::temp_dir();
+            let ctx = Context { home: &home, integration_dir: &home, version: "0.0.0" };
+            let args = args.iter().map(|a| a.to_string()).collect();
+            let spec = SpawnSpec { program: program.into(), args, shell_integration: program == "cmd.exe", cols: 120, rows: 24, ..Default::default() };
+            let (tx, rx) = mpsc::channel::<Vec<u8>>();
+            let id = ptys
+                .spawn(
+                    &spec,
+                    &ctx,
+                    move |b| {
+                        let _ = tx.send(b);
+                    },
+                    |_| {},
+                )
+                .expect("spawn");
+            Self { ptys, id, rx, out: Vec::new(), answered: false }
+        }
+
+        fn line(&self, text: &str) {
+            self.ptys.write(self.id, format!("{text}\r").as_bytes()).unwrap();
+        }
+
+        fn until(&mut self, what: &str, done: &dyn Fn(&str, bool) -> bool) -> String {
+            let end = std::time::Instant::now() + Duration::from_secs(30);
+            loop {
+                if let Ok(b) = self.rx.recv_timeout(Duration::from_millis(100)) {
+                    self.out.extend(b);
+                }
+                if !self.answered && self.out.windows(4).any(|w| w == b"\x1b[6n") {
+                    self.answered = true;
+                    let _ = self.ptys.write(self.id, b"\x1b[1;1R");
+                }
+                let text = String::from_utf8_lossy(&self.out).into_owned();
+                let busy = !self.ptys.busy(&[self.id]).is_empty();
+                if done(&text, busy) {
+                    return text;
+                }
+                assert!(std::time::Instant::now() < end, "{what}: busy {busy}, output {text:?}");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for Live {
+        fn drop(&mut self) {
+            self.ptys.kill(self.id);
+        }
+    }
+
     // issue: FG-028
     // Command Prompt has no shell integration (FG-024), so this rule alone tells an idle one from one
     // that runs a command: closing, quitting and updating ask by it.
     #[cfg(windows)]
     #[test]
     fn fg028_a_waiting_command_prompt_is_idle_and_one_that_runs_a_command_is_not() {
-        let ptys = Arc::new(Ptys::default());
-        let home = std::env::temp_dir();
-        let ctx = Context { home: &home, integration_dir: &home, version: "0.0.0" };
-        let spec = SpawnSpec { program: "cmd.exe".into(), shell_integration: true, cols: 120, rows: 24, ..Default::default() };
-        let (tx, rx) = mpsc::channel::<Vec<u8>>();
-        let id = ptys
-            .spawn(
-                &spec,
-                &ctx,
-                move |b| {
-                    let _ = tx.send(b);
-                },
-                |_| {},
-            )
-            .expect("spawn");
-        let mut out = Vec::new();
-        let mut answered = false;
-        let mut until = |what: &str, done: &dyn Fn(&str, bool) -> bool| {
-            let end = std::time::Instant::now() + Duration::from_secs(30);
-            loop {
-                if let Ok(b) = rx.recv_timeout(Duration::from_millis(100)) {
-                    out.extend(b);
-                }
-                if !answered && out.windows(4).any(|w| w == b"\x1b[6n") {
-                    answered = true;
-                    let _ = ptys.write(id, b"\x1b[1;1R");
-                }
-                let text = String::from_utf8_lossy(&out).into_owned();
-                let busy = !ptys.busy(&[id]).is_empty();
-                if done(&text, busy) {
-                    return text;
-                }
-                assert!(std::time::Instant::now() < end, "{what}: busy {busy}, output {text:?}");
-            }
-        };
-        let text = until("an idle prompt", &|t, busy| t.contains('>') && !busy);
+        let mut s = Live::start("cmd.exe", &[]);
+        let text = s.until("an idle prompt", &|t, busy| t.contains('>') && !busy);
         assert!(!text.contains("\x1b]133;"), "Command Prompt marks its prompt now: {text:?}");
-        ptys.write(id, b"ping -n 5 127.0.0.1 > NUL\r").unwrap();
-        until("a running command", &|_, busy| busy);
-        until("idle again", &|_, busy| !busy);
-        ptys.kill(id);
+        s.line("ping -n 5 127.0.0.1 > NUL");
+        s.until("a running command", &|_, busy| busy);
+        s.until("idle again", &|_, busy| !busy);
+    }
+
+    // issue: FG-031
+    #[cfg(windows)]
+    #[test]
+    fn fg031_an_idle_git_bash_is_idle_and_its_own_and_windows_programs_count_as_running() {
+        let git = "C:\\Program Files\\Git\\bin\\bash.exe";
+        if !Path::new(git).is_file() {
+            eprintln!("no Git for Windows here: not tested");
+            return;
+        }
+        crate::platform::leave_console_for_test();
+        // The launcher of the profile, and the real bash as a profile of the user's own may start it.
+        for shell in [git, "C:\\Program Files\\Git\\usr\\bin\\bash.exe"] {
+            watch_git_bash(shell);
+        }
+    }
+
+    #[cfg(windows)]
+    fn watch_git_bash(shell: &str) {
+        let mut s = Live::start(shell, &["--noprofile", "--norc"]);
+        s.until("an idle prompt", &|t, busy| t.contains("$ ") && !busy);
+        // `sleep`: the process that starts it ends at once. `ping`: a Windows program. `&`: behind the prompt.
+        for (n, command) in ["/usr/bin/sleep 4", "/c/Windows/System32/ping -n 5 127.0.0.1 > /dev/null", "/usr/bin/sleep 4 &", "/usr/bin/bash -c 'read -t 4 x < /dev/tty'"].into_iter().enumerate() {
+            s.line(&format!("{command}{} echo done-$(({n}+70))", if command.ends_with('&') { "" } else { ";" }));
+            s.until(command, &|_, busy| busy);
+            // Busy for as long as it runs, not only when it starts.
+            let end = std::time::Instant::now() + Duration::from_secs(2);
+            while std::time::Instant::now() < end {
+                assert!(!s.ptys.busy(&[s.id]).is_empty(), "{command} runs and counts as idle");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            s.until("idle again", &|t, busy| t.contains(&format!("done-{}", n + 70)) && !busy);
+        }
     }
 
     #[test]

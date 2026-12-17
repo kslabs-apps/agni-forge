@@ -12,6 +12,8 @@ use crate::fs_watch::{self, FileWatchHandle};
 
 pub struct WatchedFile {
     path: PathBuf,
+    /// What the file held at our last read or write. Held while the file itself is read or written, or the watcher
+    /// could take a write of our own for an outside edit and bring an older setting back (FG-036).
     last: Mutex<Option<String>>,
     focused: Arc<AtomicBool>,
     handle: Mutex<Option<FileWatchHandle>>,
@@ -26,12 +28,15 @@ impl WatchedFile {
         &self.path
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Reads the file's text, or None when it does not exist yet.
     pub fn read(&self) -> Option<String> {
+        let mut last = self.lock();
         let text = std::fs::read_to_string(&self.path).ok()?;
-        if let Ok(mut l) = self.last.lock() {
-            *l = Some(text.clone());
-        }
+        *last = Some(text.clone());
         Some(text)
     }
 
@@ -40,17 +45,16 @@ impl WatchedFile {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        let mut last = self.lock();
         ks_utility::atomic::write_atomic(&self.path, text.as_bytes())?;
-        if let Ok(mut l) = self.last.lock() {
-            *l = Some(text.to_string());
-        }
+        *last = Some(text.to_string());
         Ok(())
     }
 
     /// Returns the new text when the file changed on disk since our last read or write.
     pub fn changed(&self) -> Option<String> {
+        let mut last = self.lock();
         let text = std::fs::read_to_string(&self.path).ok()?;
-        let mut last = self.last.lock().ok()?;
         if last.as_deref() == Some(text.as_str()) {
             return None;
         }
@@ -98,4 +102,6 @@ mod tests {
         assert_eq!(f.read().as_deref(), Some("{\"a\":2}"));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    include!("watched_file_test.rs");
 }

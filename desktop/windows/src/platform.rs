@@ -16,7 +16,9 @@ use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, PROP
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemAlloc, CoUninitialize};
+use windows::Win32::System::Console::{AttachConsole, FreeConsole, GetConsoleProcessList, SetConsoleCtrlHandler};
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
@@ -241,11 +243,99 @@ const HELPERS: [&str; 4] = ["conhost.exe", "openconsole.exe", "wslhost.exe", "ws
 
 /// Whether the shell with this process id has a child process the user started (a build,
 /// an editor, ssh), so closing its pane would stop it.
+///
+/// A bash of Git for Windows, MSYS2 or Cygwin needs more (FG-031): its own programs (`sleep`) are started by a process
+/// that has already ended, so only the console they run in shows them. And Git's `bin\bash.exe` only starts the real
+/// `usr\bin\bash.exe` and waits, so that child is the shell itself. Whatever cannot be read counts as running: asking
+/// once too often is the safe side.
 pub fn has_running_children(pid: u32) -> bool {
-    children_of(pid).iter().any(|name| !HELPERS.contains(&name.to_ascii_lowercase().as_str()))
+    let all = processes();
+    let children = children_of(&all, pid);
+    if !all.iter().any(|p| p.pid == pid && p.name == "bash.exe") {
+        return !children.is_empty();
+    }
+    let mut known = vec![pid, std::process::id()];
+    if let [only] = children[..]
+        && is_launched(image_path(pid).as_deref(), image_path(only.pid).as_deref())
+        && children_of(&all, only.pid).is_empty()
+    {
+        known.push(only.pid);
+    } else if !children.is_empty() {
+        return true;
+    }
+    known.extend(all.iter().filter(|p| HELPERS.contains(&p.name.as_str())).map(|p| p.pid));
+    !console_processes(pid).is_some_and(|c| holds_only(&c, &known))
 }
 
-fn children_of(pid: u32) -> Vec<String> {
+struct Proc {
+    pid: u32,
+    parent: u32,
+    name: String,
+}
+
+/// The processes `pid` started, without the console helpers.
+fn children_of(all: &[Proc], pid: u32) -> Vec<&Proc> {
+    all.iter().filter(|p| p.parent == pid && p.pid != pid && !HELPERS.contains(&p.name.as_str())).collect()
+}
+
+/// Whether `child` is the bash that Git's launcher at `shell` starts: `<Git>\usr\bin\bash.exe` for `<Git>\bin\bash.exe`.
+fn is_launched(shell: Option<&str>, child: Option<&str>) -> bool {
+    let (Some(shell), Some(child)) = (shell, child) else { return false };
+    let shell = shell.to_ascii_lowercase();
+    shell.strip_suffix("\\bin\\bash.exe").is_some_and(|git| child.to_ascii_lowercase() == format!("{git}\\usr\\bin\\bash.exe"))
+}
+
+fn image_path(pid: u32) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: the handle is closed at the end; the length passed is the buffer's and comes back as what was written.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+        let _ = CloseHandle(process);
+        read.ok()?;
+    }
+    Some(String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+/// Whether a console's process list was read and names nothing outside `known`.
+fn holds_only(console: &[u32], known: &[u32]) -> bool {
+    !console.is_empty() && console.iter().all(|p| known.contains(p))
+}
+
+/// Every process in the console of `pid`, this app included while it looks. None when it cannot be read.
+fn console_processes(pid: u32) -> Option<Vec<u32>> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    /// Ctrl+C in that console in this moment is the shell's, and must not end the app.
+    unsafe extern "system" fn keep(_: u32) -> BOOL {
+        true.into()
+    }
+    let _guard = ONE_AT_A_TIME.lock().ok()?;
+    let mut list = [0u32; 256];
+    // SAFETY: the app has no console of its own (a windowed program), so it joins the shell's for the one call and
+    // leaves it again; the list is written within the buffer whose length is passed.
+    let n = unsafe {
+        SetConsoleCtrlHandler(Some(keep), true).ok()?;
+        let n = AttachConsole(pid).map(|()| {
+            let n = GetConsoleProcessList(&mut list) as usize;
+            let _ = FreeConsole();
+            n
+        });
+        let _ = SetConsoleCtrlHandler(Some(keep), false);
+        n.ok()?
+    };
+    // 0: it failed; more than the buffer holds: nothing was written.
+    (n > 0 && n <= list.len()).then(|| list[..n].to_vec())
+}
+
+/// A test program may have a console, which the app never has.
+#[cfg(test)]
+pub fn leave_console_for_test() {
+    // SAFETY: no pointers; it fails when there is no console, which is what is wanted.
+    let _ = unsafe { FreeConsole() };
+}
+
+fn processes() -> Vec<Proc> {
     let mut out = Vec::new();
     // SAFETY: a process snapshot, walked with a correctly sized entry and closed at the end.
     unsafe {
@@ -253,10 +343,9 @@ fn children_of(pid: u32) -> Vec<String> {
         let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut ok = Process32FirstW(snap, &mut e).is_ok();
         while ok {
-            if e.th32ParentProcessID == pid && e.th32ProcessID != pid {
-                let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
-                out.push(String::from_utf16_lossy(&e.szExeFile[..len]));
-            }
+            let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            let name = String::from_utf16_lossy(&e.szExeFile[..len]).to_ascii_lowercase();
+            out.push(Proc { pid: e.th32ProcessID, parent: e.th32ParentProcessID, name });
             ok = Process32NextW(snap, &mut e).is_ok();
         }
         let _ = CloseHandle(snap);
@@ -406,7 +495,7 @@ pub fn reveal_in_file_manager(path: &std::path::Path) -> std::io::Result<()> {
 #[cfg(feature = "ks-selftest")]
 pub fn self_check() -> String {
     let jump = JUMP_LIST.lock().map(|s| s.clone()).unwrap_or_default();
-    let own = children_of(std::process::id()).len();
+    let own = processes().iter().filter(|p| p.parent == std::process::id()).count();
     format!("jumplist={} processList={}", if jump.is_empty() { "pending" } else { &jump }, if own > 0 { "ok" } else { "empty" })
 }
 
@@ -428,4 +517,6 @@ mod tests {
         assert_eq!(r_hidpi, [1512, 6, 1581, 57]);
         assert!(hit_test_max_button(1550, 24, r_hidpi));
     }
+
+    include!("platform_test.rs");
 }

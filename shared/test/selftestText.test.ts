@@ -1,5 +1,6 @@
 // The self-test's language check (U1) sees a raw key, English left in Hindi and Hindi left in English.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { wrongLanguage } from "../src/lib/selftestText.ts";
 
@@ -17,4 +18,12 @@ test("a key, and a text of the other language, are problems", () => {
   assert.match(wrongLanguage(["सेव करें"], "en", en, hi)[0], /Hindi left/);
   assert.match(wrongLanguage(["Save"], "hi", en, hi)[0], /English left in Hindi \(a\.save\)/);
   assert.match(wrongLanguage(["Opens the folder src in a new window"], "hi", en, hi)[0], /a\.hint/);
+});
+
+// issue: FG-037
+test("FG-037 the language step reads the screens only after one is drawn in the new language", () => {
+  const source = readFileSync(new URL("../src/lib/selftestUniversal.ts", import.meta.url), "utf8");
+  const step = source.slice(source.indexOf("export async function languageSwitch"));
+  const drawn = step.indexOf("the settings drawn in");
+  assert.ok(drawn > 0 && drawn < step.indexOf("everyScreen("));
 });

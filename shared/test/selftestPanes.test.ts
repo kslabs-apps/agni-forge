@@ -115,3 +115,41 @@ test("the shells that mark their prompt are the ones Rust gives the integration"
   assert.equal(marksPrompt("/bin/zsh", false), false, "switched off in the profile");
   assert.equal(marksPrompt("C:\\Windows\\System32\\cmd.exe", true), false);
 });
+
+// issue: FG-034
+test("FG-034 the row sent after a line that fills its row keeps the next prompt's redraws in place", async () => {
+  // As Windows PowerShell 5.1 sends it: the next prompt on the console's row 4, then a line drawn in two goes.
+  const prompt = "\x1b]133;A\x07PS C:\\a> \x1b]133;B\x07";
+  const line = "Remove-Item 'KS Trash'";
+  const run = async (up: string, back: string) => {
+    const s = await pane("powershell", "C:\\a", 20, START, prompt, "echo 123456", `\r\n${up}\x1b]633;E;echo 123456\x07${back}\x1b]133;C\x07123456\r\n`, prompt);
+    await new Promise<void>((r) => s.term.write(`Remove-It\x1b[4;10H${line}`, r));
+    return s.getPromptInput();
+  };
+  assert.equal(await run("\x1b[1;3H", "\x1b[3;1H"), line);
+  assert.notEqual(await run("", ""), line, "what the console sends on its own: drawn twice");
+});
+
+// issue: FG-035
+test("FG-035 a pane that changes size while its shell starts tells the shell its new size", async () => {
+  const s = await pane("powershell", HOME, 34);
+  const calls: [string, Record<string, unknown>][] = [];
+  const g = globalThis as Record<string, unknown>;
+  g.window = { __TAURI_INTERNALS__: {
+    transformCallback: () => 1,
+    invoke: async (cmd: string, args: Record<string, unknown>) => {
+      calls.push([cmd, args]);
+      if (cmd === "pty_spawn") s.term.resize(16, 14);
+      return 7;
+    },
+  } };
+  const inner = s as unknown as { host: unknown; fit: unknown; start(): Promise<void>; fitNow(): void };
+  inner.host = { clientWidth: 100, clientHeight: 100 };
+  inner.fit = { fit() {} };
+  s.ptyId = null;
+  await inner.start();
+  inner.fitNow();
+  const sizes = calls.filter(([c]) => c === "pty_resize").map(([, a]) => a);
+  assert.deepEqual(sizes, [{ id: 7, cols: 16, rows: 14 }], "once, with the size it has now");
+  assert.equal((calls.find(([c]) => c === "pty_spawn")![1].spec as { cols: number }).cols, 34);
+});
