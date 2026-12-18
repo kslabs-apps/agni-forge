@@ -1,3 +1,7 @@
+# 2026-12-18
+
+* **Update**: [Issues](issues.md) `FG-038`: a window no longer takes its own settings or workflows save, coming back late, for a change from another window (English went back to Hindi).
+
 # 2026-12-16
 
 * **Update**: [Built-in self-test](self-test.md), [Issues](issues.md) `FG-030` (a Command Prompt has no prompt mark to wait for) and `FG-031` (open: an idle Git Bash tab counts as running).
