@@ -248,8 +248,12 @@ export function onWorkflowsFile(f: (text: string) => void): Promise<UnlistenFn> 
   return listen<string>("workflows-file-changed", (e) => f(e.payload));
 }
 
+/**
+ * Another window changed the workflows. Listened to on this window only: `workflows_write` leaves
+ * the writer out, and a global `listen` would hear its own save anyway (FG-038).
+ */
 export function onWorkflowsSynced(f: (text: string) => void): Promise<UnlistenFn> {
-  return listen<string>("workflows-synced", (e) => f(e.payload));
+  return getCurrentWebviewWindow().listen<string>("workflows-synced", (e) => f(e.payload));
 }
 
 /** Menu commands go to the window in front only. */
@@ -262,9 +266,13 @@ export function onOpenRequest(f: (r: WindowRequest) => void): Promise<UnlistenFn
   return getCurrentWebviewWindow().listen<WindowRequest>("open-request", (e) => f(e.payload));
 }
 
-/** Another window changed the settings. */
+/**
+ * Another window changed the settings. Listened to on this window only: `settings_write` leaves the
+ * writer out, but a global `listen` hears every window's events, so a save of this window came back
+ * late and could undo a newer choice (English went back to Hindi, FG-038).
+ */
 export function onSettingsSynced(f: (text: string) => void): Promise<UnlistenFn> {
-  return listen<string>("settings-synced", (e) => f(e.payload));
+  return getCurrentWebviewWindow().listen<string>("settings-synced", (e) => f(e.payload));
 }
 
 /** OS filesystem watch event for the Project Folder Tree (debounced 250 ms). */

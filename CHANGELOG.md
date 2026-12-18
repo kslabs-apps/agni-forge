@@ -2,8 +2,11 @@
 
 All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [SemVer](https://semver.org/); the version comes from the git tag.
 
-## [0.6.0] - 2026-12-17
+## [0.6.1] - 2026-12-18
 
+*(Supersedes unpublished `v0.6.0`, which was tagged but never released; these notes cover everything it held.)*
+
+- **Your language stays as you chose it (FG-038):** in rare cases, choosing English went back to Hindi a moment later (or another setting or workflow went back to its previous value), because a window took its own save, coming back late, for a change made in another window.
 - **New name: Agni Forge (FG-029).** KS Forge is now called Agni Forge. Your settings, themes, profiles, history and open tabs stay, and so do the macOS permissions you gave.
 - **Install this version once by hand.** KS Forge 0.5.0 and older look for updates at the old address, so they do not find it. Later versions update themselves again.
 - **On a Mac:** drag Agni Forge into Applications and open it. Once it has opened, delete the old **KS Forge** app from Applications.
