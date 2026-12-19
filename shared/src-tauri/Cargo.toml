@@ -27,7 +27,7 @@ tauri = { version = "2", features = ["macos-private-api"] }
 # First-party shared utilities (KS-Suite), pinned to one commit, the same as in package.json; see
 # CLAUDE.md. `signed-update` checks a release's Ed25519 signature before a Mac update replaces the
 # app (specs/dependencies.md). Never `ks-selftest` here: see [features].
-ks-utility = { git = "https://github.com/kslabs-apps/ks-utility", tag = "v0.32.2", features = ["signed-update"] }
+ks-utility = { git = "https://github.com/kslabs-apps/ks-utility", tag = "v0.33.0", features = ["signed-update"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # PTY on macOS, ConPTY on Windows, behind one API (specs/dependencies.md).
