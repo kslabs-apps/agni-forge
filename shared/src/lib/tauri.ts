@@ -3,6 +3,7 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import type { UpdatesState } from "ks-utility";
 import type { FoundShell } from "./settings.ts";
 import type { Platform } from "./keys.ts";
 import type { GitSummary, TreeEntry } from "./virtualTree.ts";
@@ -179,10 +180,17 @@ export const api = {
   revealInFileManager: (path: string) => invoke<void>("reveal_in_file_manager", { path }),
   clipboardRead: () => invoke<string>("clipboard_read"),
   clipboardWrite: (text: string) => invoke<void>("clipboard_write", { text }),
-  updateDue: () => invoke<boolean>("update_due"),
-  updateCheck: () => invoke<unknown>("update_check"),
-  updateDownload: () => invoke<void>("update_download"),
-  updateInstall: (retry: boolean) => invoke<string>("update_install", { retry }),
+  updateState: () => invoke<UpdatesState>("update_state"),
+  updateOpened: () => invoke<boolean>("update_opened"),
+  updateLater: () => invoke<void>("update_later"),
+  updateSetAutomatic: (on: boolean) => invoke<UpdatesState>("update_set_automatic", { on }),
+  updateCheck: () => invoke<UpdatesState>("update_check"),
+  updateDownload: () => invoke<boolean>("update_download"),
+  updateInstall: () => invoke<number | null>("update_install"),
+  updateKeepOpen: () => invoke<UpdatesState>("update_keep_open"),
+  updateNotNow: () => invoke<UpdatesState>("update_not_now"),
+  updateOpenNotes: () => invoke<void>("update_open_notes"),
+  updateDismissRolledBack: () => invoke<UpdatesState>("update_dismiss_rolled_back"),
   startupConfirmed: () => invoke<void>("startup_confirmed"),
   // Project Folder Tree, Preview & Git
   treeFindRoot: (cwd: string) => invoke<string>("tree_find_root", { cwd }),
@@ -254,6 +262,11 @@ export function onWorkflowsFile(f: (text: string) => void): Promise<UnlistenFn> 
  */
 export function onWorkflowsSynced(f: (text: string) => void): Promise<UnlistenFn> {
   return getCurrentWebviewWindow().listen<string>("workflows-synced", (e) => f(e.payload));
+}
+
+/** What the Updates section and the pop-up show changed; the same for every window. */
+export function onUpdateState(f: (state: UpdatesState) => void): Promise<UnlistenFn> {
+  return listen<UpdatesState>("update-state", (e) => f(e.payload));
 }
 
 /** Menu commands go to the window in front only. */

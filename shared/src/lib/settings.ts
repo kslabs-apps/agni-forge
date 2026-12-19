@@ -80,7 +80,6 @@ export interface Settings {
   /** Ids of found shells the user removed from the list. */
   hiddenProfiles: string[];
   keybindings: Record<string, string>;
-  autoUpdate: boolean;
   // Intelligent autocomplete & local history
   autocompleteEnabled: boolean;
   autocompleteGhost: boolean;
@@ -203,7 +202,6 @@ export function defaults(platform: Platform): Settings {
     profiles: [],
     hiddenProfiles: [],
     keybindings: {},
-    autoUpdate: true,
     autocompleteEnabled: true,
     autocompleteGhost: true,
     autocompletePopup: true,
@@ -308,7 +306,7 @@ export function normalize(raw: unknown, found: FoundShell[], platform: Platform)
   take("scrollback", inRange(...LIMITS.scrollback), (v) => Math.round(v as number));
   for (const k of [
     "copyOnSelect", "confirmPaste", "confirmClose", "confirmTypedDeletes", "fullDiskAccessTipSeen", "rightClickPaste", "secureKeyboardEntry", "ctrlCCopies", "ctrlVPastes",
-    "backgroundBlur", "notifyLongCommands", "newTabsInCurrentFolder", "restoreSession", "showTabIcons", "autoUpdate",
+    "backgroundBlur", "notifyLongCommands", "newTabsInCurrentFolder", "restoreSession", "showTabIcons",
     "autocompleteEnabled", "autocompleteGhost", "autocompletePopup", "autocompleteTabAccepts", "autocompleteImportShellHistory",
     "sidebarVisible", "treeShowHidden", "treeRespectGitignore", "treeFollowTerminal", "treePreviewOnClick",
     "commandBlocksEnabled", "paneMiniHeaders", "workflowsIncludeBuiltins", "workflowsIncludeProjectRecipes",

@@ -275,6 +275,9 @@ kbd { font-family: inherit; font-size: 11px; color: var(--muted); background: va
 .palette-empty { padding: 16px; color: var(--muted); text-align: center; }
 
 .dialog { width: min(460px, 92vw); margin-top: 8vh; padding: 20px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 24px 60px rgb(0 0 0 / 0.45); }
+/* A question of the app is a native modal dialog; the browser's own look for one is taken off. */
+dialog.scrim { width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 9vh 0 0; border: 0; color: var(--fg); }
+dialog.scrim::backdrop { background: none; }
 .dialog h2 { margin: 0 0 8px; font-size: 15px; }
 .dialog p { margin: 0 0 12px; color: var(--muted); line-height: 1.45; }
 .dialog-detail { max-height: 180px; overflow: auto; margin: 0 0 14px; padding: 8px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font: 12px ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
@@ -370,13 +373,41 @@ input[type="color"] { width: 36px; height: 26px; padding: 0; border: 1px solid v
 .about-head p { margin: 2px 0 0; }
 .about p { line-height: 1.5; }
 
+/* ks-utility's shared Updates section and update pop-up (typescript/src/updatesSection.ts), in the
+   look of the rows, buttons and dialogs around them. */
+.ks-update-section [hidden], .ks-update-dialog [hidden] { display: none; }
+.settings-body .ks-update-title { margin: 22px 0 10px; font-size: 14px; }
+.ks-update-auto { display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 24px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ks-update-switch { appearance: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: var(--chrome-2); transition: background 0.15s; flex: none; }
+.ks-update-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: transform 0.15s; }
+.ks-update-switch:checked { background: var(--accent); }
+.ks-update-switch:checked::after { transform: translateX(14px); }
+.ks-update-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.ks-update-check, .ks-update-dismiss, .ks-update-not-now, .ks-update-install { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--hover); flex: none; }
+:is(.ks-update-check, .ks-update-dismiss, .ks-update-not-now):hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 15%, transparent); }
+:is(.ks-update-check, .ks-update-not-now, .ks-update-install):disabled { opacity: 0.5; }
+.ks-update-install { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
+.ks-update-install:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+.ks-update-available, .ks-update-notes { border: 0; background: none; padding: 0 4px; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.ks-update-status, .ks-update-message { color: var(--muted); }
+.ks-update-status-failure, .ks-update-message-failure, .ks-update-failure { color: var(--danger); }
+.ks-update-rolled-back { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; line-height: 1.45; }
+.ks-update-dialog { width: min(460px, 92vw); max-height: 84vh; margin: 17vh auto 0; padding: 20px; overflow-y: auto; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--fg); box-shadow: 0 24px 60px rgb(0 0 0 / 0.45); }
+.ks-update-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+.ks-update-dialog-title { margin: 0 0 12px; font-size: 15px; }
+.ks-update-whats-new { margin: 0 0 6px; font-size: 13px; }
+.ks-update-items { margin: 0 0 12px; padding-left: 20px; list-style: disc; line-height: 1.5; }
+.ks-update-notes { padding: 0; }
+.ks-update-progress, .ks-update-failure { margin: 12px 0 0; line-height: 1.45; }
+.ks-update-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
 /* Accessibility: no motion for people who asked the system for less; the system's own
    colours in Windows high-contrast mode. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (forced-colors: active) {
-  .tab.active::after, .switch.on, .button.primary { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .tab.active::after, .switch.on, .button.primary, .ks-update-switch:checked, .ks-update-install { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .pane.many::after { display: none; }
   .pane.many.active { outline: 2px solid Highlight; outline-offset: -2px; }
 }

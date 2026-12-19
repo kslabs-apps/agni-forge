@@ -4,8 +4,8 @@
 // the state, keyed by pane id.
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createUpdateStore, type CheckResult, type Opened, type UpdateStore } from "ks-utility";
-import { downloadThenInstall, mayQuit, quitDelay, type UpdateSteps } from "./updateQuit.ts";
+import { updateThenQuit, type UpdateSteps } from "./updateQuit.ts";
+import { createUpdates, modalOpen, openUpdateDialog } from "./updates.ts";
 import {
   api,
   onMenu,
@@ -234,9 +234,7 @@ const EMPTY_AC: AutocompleteState = {
 export class App {
   state: State;
   readonly sessions = new Map<string, Session>();
-  readonly updates: UpdateStore;
-  /** Install a version that was put back before (`PREVIOUSLY_FAILED`), for the install that runs. */
-  private retryUpdate = false;
+  readonly updates = createUpdates(() => this.installUpdate());
   private listeners = new Set<() => void>();
   private byPty = new Map<number, Session>();
   private saveTimer = 0;
@@ -301,15 +299,6 @@ export class App {
       editingWorkflow: null,
       autocomplete: EMPTY_AC,
     };
-    this.updates = createUpdateStore(
-      {
-        check: () => api.updateCheck() as Promise<CheckResult>,
-        install: async () => (await downloadThenInstall(this.updateSteps)) as Opened,
-        errorNote: (e, during) =>
-          isMsg(e) ? { key: e.code, params: e.params } : { key: during === "check" ? "common.appUpdate.checkFailed" : "common.appUpdate.installFailed", params: { detail: errorText(e) } },
-      },
-      "Agni Forge",
-    );
   }
 
   // ----- State plumbing -----
@@ -360,7 +349,6 @@ export class App {
     });
     this.applyChrome();
     if (text === null) this.save();
-    this.updates.setCurrent(info.version);
 
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
       this.set({ systemDark: e.matches });
@@ -420,7 +408,7 @@ export class App {
       setTimeout(confirm, 3000);
     });
     void this.refreshWindowBounds();
-    this.scheduleUpdateChecks();
+    void this.startUpdates().catch(() => {});
 
     // Deferred background warmups so startup-to-first-prompt stays fast.
     setTimeout(() => {
@@ -432,17 +420,15 @@ export class App {
     }, 600);
   }
 
-  private scheduleUpdateChecks(): void {
-    const tick = async () => {
-      if (!this.state.settings.autoUpdate || this.state.info?.dev) return;
-      try {
-        if (await api.updateDue()) await this.updates.checkNow();
-      } catch {
-        // Automatic checks fail silently.
-      }
-    };
-    setTimeout(tick, 10_000);
-    setInterval(tick, 60 * 60 * 1000);
+  /** The automatic update check, when it is switched on. Its pop-up never comes while the person
+   * types or something else is open: then at the next start. */
+  private async startUpdates(): Promise<void> {
+    let typed = false;
+    window.addEventListener("keydown", () => (typed = true), { capture: true, once: true });
+    if (!(await this.updates.start())) return;
+    const { overlay, deleteConfirm, renaming, menu } = this.state;
+    if (typed || overlay !== "none" || deleteConfirm || renaming || menu || modalOpen()) await api.updateLater();
+    else openUpdateDialog(this.updates);
   }
 
   // ----- Settings -----
@@ -884,17 +870,18 @@ export class App {
     busy: () => api.busyAny(),
     ask: () => this.confirm({ title: t("update.busyTitle"), body: t("update.busyBody"), ok: t("update.busyOk"), danger: true, cancelFirst: true }),
     download: () => api.updateDownload(),
-    install: () => api.updateInstall(this.retryUpdate),
+    keepOpen: async () => void (await api.updateKeepOpen()),
+    install: () => api.updateInstall(),
   };
 
-  /** "Download and install", or "Retry" for a version that was put back. Asks first when a command
-   * runs (FG-028). Saves the session and quits once the update can replace the app; a refused or
-   * cancelled update leaves the app open. */
-  async installUpdate(retry = false): Promise<void> {
-    if (!(await mayQuit(this.updateSteps))) return;
-    this.retryUpdate = retry;
-    const delay = quitDelay(await this.updates.installNow());
+  /** "Install" in the update pop-up. Asks first when a command runs (FG-028). Saves the session and
+   * quits once the update can replace the app; a refused or cancelled update leaves the app open. */
+  async installUpdate(): Promise<void> {
+    const delay = await updateThenQuit(this.updateSteps);
+    await this.updates.refresh();
     if (delay === null) return;
+    const { message } = this.updates.getState();
+    if (message) this.showToast(tk(message.key, message.params));
     setTimeout(() => void this.saveSessionNow().finally(() => api.quitApp()), delay);
   }
 
@@ -1863,7 +1850,8 @@ export class App {
       this.closePreview();
       return;
     }
-    if (!action) return;
+    // Nothing behind a dialog can be used, so no shortcut may act there.
+    if (!action || (modalOpen() && action !== "quit")) return;
     const el = e.target instanceof HTMLElement ? e.target : null;
     const typing = !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable) && !el.closest(".terminal-surface");
     const allowed: ActionId[] = ["palette", "openWorkflows", "toggleSidebar", "focusFileFilter", "toggleComposer", "openSettings", "quit"];
@@ -1963,7 +1951,9 @@ export class App {
       }
       case "checkUpdates":
         this.openOverlay("settings", "updates");
-        return this.updates.checkNow();
+        await this.updates.checkNow();
+        if (this.updates.getState().status === "available" && !modalOpen()) openUpdateDialog(this.updates);
+        return;
       case "quit": return this.quit();
     }
   }
