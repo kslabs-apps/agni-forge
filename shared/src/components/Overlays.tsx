@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { app, type PaletteMode } from "../lib/app.ts";
 import { useApp } from "../lib/useApp.ts";
 import { api, type GitRefs, type RankedHistory, type SearchHit } from "../lib/tauri.ts";
@@ -487,14 +487,27 @@ export function Palette() {
   );
 }
 
+/** A question of the app. A native modal dialog, so it is also above an open update pop-up (FG-028). */
 export function DialogView() {
   const { dialog } = useApp();
+  const modal = useRef<HTMLDialogElement>(null);
   const ok = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => (dialog?.cancelFirst ? cancel : ok).current?.focus(), [dialog]);
+  useLayoutEffect(() => {
+    if (modal.current && !modal.current.open) modal.current.showModal();
+    (dialog?.cancelFirst ? cancel : ok).current?.focus();
+  }, [dialog]);
   if (!dialog) return null;
   return (
-    <div className="scrim" onMouseDown={() => dialog.resolve(false)}>
+    <dialog
+      ref={modal}
+      className="scrim"
+      onMouseDown={() => dialog.resolve(false)}
+      onCancel={(e) => {
+        e.preventDefault();
+        dialog.resolve(false);
+      }}
+    >
       <div
         className="dialog"
         role="alertdialog"
@@ -502,7 +515,10 @@ export function DialogView() {
         aria-labelledby="dialog-title"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          if (e.key === "Escape") dialog.resolve(false);
+          if (e.key !== "Escape") return;
+          // This key press closes this question only, not the pop-up behind it.
+          e.preventDefault();
+          dialog.resolve(false);
         }}
       >
         <h2 id="dialog-title">{dialog.title}</h2>
@@ -517,7 +533,7 @@ export function DialogView() {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -642,7 +658,6 @@ export function ContextMenu() {
 
 export function Notices() {
   const s = useApp();
-  const u = useUpdates();
   return (
     <div className="notices">
       {s.fileBroken && (
@@ -659,14 +674,6 @@ export function Notices() {
           <button className="link" onClick={() => app.updateSettings({})}>{t("notice.fix")}</button>
         </div>
       )}
-      {app.updates.showBanner() && u.available && (
-        <div className="notice" role="status">
-          <Icon name="download" size={14} />
-          <span>{t("common.appUpdate.available", { version: u.available.version })}</span>
-          <button className="link" onClick={() => app.openOverlay("settings", "updates")}>{t("notice.seeUpdate")}</button>
-          <button className="link" onClick={() => app.updates.dismiss()}>{t("common.appUpdate.later")}</button>
-        </div>
-      )}
       {s.toast && (
         <div className="toast" role="status">
           {s.toast}
@@ -674,8 +681,4 @@ export function Notices() {
       )}
     </div>
   );
-}
-
-export function useUpdates() {
-  return useSyncExternalStore(app.updates.subscribe, app.updates.getState);
 }

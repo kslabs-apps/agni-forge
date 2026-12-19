@@ -8,10 +8,9 @@ import { parseTheme, type Theme } from "../lib/themes.ts";
 import { parseWorkflowsFile, serializeWorkflows } from "../lib/workflows.ts";
 import { joinArgs, splitArgs } from "../lib/text.ts";
 import { api } from "../lib/tauri.ts";
-import { PREVIOUSLY_FAILED } from "../lib/updateQuit.ts";
-import { formatBytes } from "ks-utility";
+import { updatesOptions } from "../lib/updates.ts";
+import { mountUpdatesSection } from "ks-utility";
 import { Icon } from "./Icon.tsx";
-import { useUpdates } from "./Overlays.tsx";
 
 const SECTIONS: { id: string; icon: string; label: TextKey }[] = [
   { id: "general", icon: "settings", label: "settings.general" },
@@ -20,7 +19,7 @@ const SECTIONS: { id: string; icon: string; label: TextKey }[] = [
   { id: "profiles", icon: "user", label: "settings.profiles" },
   { id: "keyboard", icon: "keyboard", label: "settings.keyboard" },
   { id: "device", icon: "monitor", label: "settings.device" },
-  { id: "updates", icon: "refresh-cw", label: "common.appUpdate.section" },
+  { id: "updates", icon: "refresh-cw", label: "common.appUpdate.title" },
   { id: "about", icon: "info", label: "settings.about" },
 ];
 
@@ -62,7 +61,7 @@ export function SettingsView() {
           {s.settingsSection === "profiles" && <Profiles />}
           {s.settingsSection === "keyboard" && <KeyboardSection />}
           {s.settingsSection === "device" && <Device />}
-          {s.settingsSection === "updates" && <Updates />}
+          {s.settingsSection === "updates" && <Updates key={s.settings.language} />}
           {s.settingsSection === "about" && <About />}
         </div>
       </div>
@@ -556,38 +555,15 @@ function Device() {
   );
 }
 
+/** ks-utility's shared section, styled in styles.css (`.ks-update-*`). */
 function Updates() {
-  const { settings: s, info } = useApp();
-  const u = useUpdates();
-  const dev = !info || info.version === "0.0.0";
-  const retry = u.note?.key === PREVIOUSLY_FAILED;
-  return (
-    <section>
-      <h3>{t("common.appUpdate.section")}</h3>
-      <p>{dev ? t("common.appUpdate.dev") : t("common.appUpdate.current", { version: info!.version })}</p>
-      {info?.dev && <p className="hint">{t("update.devBuild")}</p>}
-      <Row label={t("common.appUpdate.auto")} hint={t("common.appUpdate.autoHint")}>
-        <Switch label={t("common.appUpdate.auto")} checked={s.autoUpdate} onChange={(v) => set({ autoUpdate: v })} />
-      </Row>
-      <div className="button-row">
-        <button className="button" disabled={u.phase === "checking" || u.phase === "downloading"} onClick={() => void app.updates.checkNow()}>
-          {t("common.appUpdate.checkButton")}
-        </button>
-        {u.note && <span className="status" aria-live="polite">{tk(u.note.key, u.note.params)}</span>}
-      </div>
-      {u.available && u.available.size !== undefined && u.phase !== "opened" && (
-        <div className="button-row">
-          <button
-            className="button primary"
-            disabled={u.phase === "downloading"}
-            onClick={() => void app.installUpdate(retry)}
-          >
-            {retry ? t("common.retry") : t("common.appUpdate.installButton", { size: formatBytes(u.available.size) })}
-          </button>
-        </div>
-      )}
-    </section>
-  );
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = host.current as unknown as Parameters<typeof mountUpdatesSection>[0];
+    const section = mountUpdatesSection(el, app.updates, updatesOptions());
+    return () => section.destroy();
+  }, []);
+  return <div ref={host} />;
 }
 
 function Productivity() {

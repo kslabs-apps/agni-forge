@@ -51,7 +51,6 @@ One `settings.json`, in the app's config folder: `~/Library/Application Support/
 | `profiles` | the shells found | `id`, `name`, `program`, `args`, `cwd`, `env`, `icon`, `theme`, `shellIntegration`, `runAsAdmin` (Windows) |
 | `hiddenProfiles` | `[]` | ids of found shells removed from the list |
 | `keybindings` | `{}` | action id → shortcut (`"cmd+shift+t"`, `"ctrl+alt+left"`, `"mod+d"`); `""` removes a default |
-| `autoUpdate` | `true` | the daily update check |
 | `autocompleteEnabled` | `true` | local context-aware autocomplete |
 | `autocompleteGhost` | `true` | translucent inline ghost suggestion at cursor |
 | `autocompletePopup` | `true` | floating completion popup near cursor |

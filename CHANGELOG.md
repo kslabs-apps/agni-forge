@@ -2,6 +2,13 @@
 
 All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [SemVer](https://semver.org/); the version comes from the git tag.
 
+## [Unreleased]
+
+- **Updates you control:** automatic checks are now off until you turn them on in Settings, and run at most once every 3 days. When there is a new version, a window shows what is new and you choose **Install** or **Not now**. The daily check of older versions is not carried over.
+- **Safer updates:** every update must carry the KS Labs signature, on Windows too, before it is downloaded and installed.
+- **A running command is still safe:** Install asks first when a command runs in any window, and asks again after the download if one was started meanwhile.
+- Moved `ks-utility` to `v0.33.0`.
+
 ## [0.6.1] - 2026-12-18
 
 *(Supersedes unpublished `v0.6.0`, which was tagged but never released; these notes cover everything it held.)*

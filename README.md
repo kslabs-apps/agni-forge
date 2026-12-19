@@ -62,7 +62,7 @@ Open **Settings** (`⌘,` / `Ctrl+,`) or edit `settings.json` directly (external
 
 - **Language:** System default, English, or Hindi (applied immediately and remembered).
 - **Appearance & Theme:** Follow system light/dark automatically or pick from 10 built-in themes, custom JSON themes, accent colour, font family/size/ligatures, cursor style, and optional background blur.
-- **Updates:** Automatic daily update checks (can be turned off) plus a manual **Check for updates** button in Settings and the macOS app menu.
+- **Updates:** Press **Check for updates** in Settings or in the macOS app menu, or let the app check by itself when you open it, at most once every 3 days (off until you turn it on). You see what is new and choose **Install** or **Not now**.
 - **Productivity & Tree:** Sidebar side/width, follow active terminal, dotfiles visibility, `.gitignore` filtering, click-to-preview, autocomplete ghost/popup/`Tab` behaviour, command blocks, and starter/project workflows.
 - **Keyboard:** Customize or clear any shortcut in the Keyboard section.
 
@@ -71,7 +71,7 @@ Open **Settings** (`⌘,` / `Ctrl+,`) or edit `settings.json` directly (external
 Agni Forge is 100% local-first:
 
 - **Zero tracking:** No analytics, no telemetry, no crash reporting, and no ads.
-- **Network:** The only network connection Agni Forge makes is the optional update check against GitHub Releases (and downloading an update only when you click Install). Terminal output, command history, workflows, and files never leave your computer.
+- **Network:** The only network connection Agni Forge makes is for its own updates: it looks up the newest version on the KS Labs site when you press **Check for updates** (by itself only after you turn that on), and downloads an update from GitHub only when you click **Install**. Terminal output, command history, workflows, and files never leave your computer.
 - **Local data locations:**
   - **macOS:** `~/Library/Application Support/com.ks.forge/` (`settings.json`, `workflows.json`, `workspaces.json`, `session.json`, `history.jsonl`).
   - **Windows:** `%APPDATA%\com.ks.forge\` (config) and `%LOCALAPPDATA%\com.ks.forge\` (session, history, shell integration scripts).

@@ -31,6 +31,8 @@ export async function upgradeKept(begin: Begin, platform: string): Promise<void>
   const old = home(platform === "windows" ? oldWindows : oldMac) as Record<string, unknown>;
   const lost = (now: Record<string, unknown>) =>
     Object.keys(old).filter((k) => {
+      // The daily check is gone: the automatic check starts switched off for everybody (D67).
+      if (k === "autoUpdate") return app.updates.getState().automatic;
       if (k !== "profiles") return !same(now[k], old[k]);
       // Shells found on this computer may join the list; what was there stays as it was.
       const list = now.profiles as { id: string }[];

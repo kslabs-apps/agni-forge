@@ -1,71 +1,453 @@
-// Tests of the signed Mac update (updates.rs), included in its `tests` module. Bundles, disk
-// images, the "release" (a server on this computer) and the signing key are made in a temporary
+// Tests of updates.rs (included in its `tests` module; the suite check reads the issue markers in
+// `*_test.rs`). Bundles, disk images, the "release" and the signing key are made in a temporary
 // folder; no installed app, no real release and no real key is touched, and no window opens.
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
+use ks_utility::app_update::install::{Opened, Refusal, Why};
+use ks_utility::app_update::signature::SUITE_PUBLIC_KEYS;
+
+const DAY: u64 = 24 * 60 * 60;
+const MAC: Platform = Platform::MacosArm64;
+
+/// Answers with what the test gave, in order, and notes each request; after that with the files of
+/// its release, by name. A test without either panics at a request too many.
+#[derive(Default)]
+struct Fake {
+    answers: Mutex<VecDeque<Result<Fetched, String>>>,
+    files: Mutex<HashMap<String, Vec<u8>>>,
+    asked: Mutex<Vec<(String, Option<String>)>>,
+}
+
+impl Fake {
+    fn file(&self, url: &str) -> Result<Vec<u8>, String> {
+        let files = self.files.lock().unwrap();
+        assert!(!files.is_empty(), "a request too many: {url}");
+        files.get(url.rsplit('/').next().unwrap()).cloned().ok_or_else(|| "HTTP 404".into())
+    }
+
+    fn answer(&self, a: Result<Fetched, String>) {
+        self.answers.lock().unwrap().push_back(a);
+    }
+
+    fn urls(&self) -> Vec<String> {
+        self.asked.lock().unwrap().iter().map(|a| a.0.clone()).collect()
+    }
+}
+
+impl Net for Arc<Fake> {
+    async fn get(&self, url: &str, _max: usize, etag: Option<&str>) -> Result<Fetched, String> {
+        self.asked.lock().unwrap().push((url.to_owned(), etag.map(str::to_owned)));
+        let next = self.answers.lock().unwrap().pop_front();
+        next.unwrap_or_else(|| Ok(Fetched::Text { body: String::from_utf8(self.file(url)?).unwrap(), etag: None }))
+    }
+
+    async fn save(&self, url: &str, file: &Path, progress: impl Fn(u8) + Send + Sync) -> Result<(), String> {
+        self.asked.lock().unwrap().push((url.to_owned(), None));
+        std::fs::write(file, self.file(url)?).unwrap();
+        progress(100);
+        Ok(())
+    }
+}
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ksforge-updates-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir.canonicalize().unwrap())
+    }
+
+    fn write(&self, saved: &Saved) {
+        std::fs::write(self.0.join(STATE_FILE), serde_json::to_vec(saved).unwrap()).unwrap();
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn updater_at(version: &str, dev: bool, folder: &Folder, net: &Arc<Fake>) -> Updater<Arc<Fake>> {
+    Updater::with(version.into(), dev, Some(MAC), &folder.0, net.clone(), Box::new(|_| {}))
+}
+
+fn updater(folder: &Folder, net: &Arc<Fake>) -> Updater<Arc<Fake>> {
+    updater_at("0.6.1", false, folder, net)
+}
+
+fn text(body: String) -> Result<Fetched, String> {
+    Ok(Fetched::Text { body, etag: Some("\"one\"".into()) })
+}
+
+fn manifest_with(version: &str, tag: &str, asset: &str, sha256: &str) -> String {
+    let file = json!({ "version": version, "tag": tag, "asset": asset, "sha256": sha256 });
+    json!({ "schema": 1, "generated": "2026-12-19T00:00:00Z", "apps": {
+        "jaiplayer": { "app": {} },
+        APP: { "app": { "macos": file }, "summary": ["Faster", "Calmer"] },
+    } })
+    .to_string()
+}
+
+fn manifest_of(version: &str) -> String {
+    manifest_with(version, &format!("v{version}"), &format!("ks-forge-v{version}-macos-arm64.dmg"), &"a".repeat(64))
+}
+
+fn release(tag: &str, files: &[&str]) -> Value {
+    let assets: Vec<Value> = files
+        .iter()
+        .map(|n| {
+            json!({ "name": n, "size": 9, "digest": format!("sha256:{}", "b".repeat(64)),
+                "browser_download_url": format!("https://github.com/{REPO}/releases/download/{tag}/{n}") })
+        })
+        .collect();
+    json!({ "tag_name": tag, "draft": false, "prerelease": false, "assets": assets })
+}
+
+fn run<F: Future>(f: F) -> F::Output {
+    tauri::async_runtime::block_on(f)
+}
+
+fn message(u: &Updater<Arc<Fake>>) -> (String, bool) {
+    let m = u.view().message.expect("a message");
+    (m.key, m.failure)
+}
+
+#[test]
+fn switched_off_nothing_is_asked_at_all() {
+    let (folder, net) = (Folder::new("off"), Arc::<Fake>::default());
+    assert!(!updater(&folder, &net).view().automatic, "off until the person turns it on");
+    for _ in 0..3 {
+        assert!(!run(updater(&folder, &net).opened()));
+    }
+    assert!(net.urls().is_empty());
+}
+
+#[test]
+fn the_daily_check_of_older_versions_is_not_carried_over() {
+    let (folder, net) = (Folder::new("old"), Arc::<Fake>::default());
+    std::fs::write(folder.0.join(STATE_FILE), r#"{"lastCheck":1}"#).unwrap();
+    let u = updater(&folder, &net);
+    assert!(!u.view().automatic);
+    assert!(!run(u.opened()));
+    assert!(net.urls().is_empty());
+}
+
+#[test]
+fn switched_on_one_start_asks_once_and_the_next_not_at_all() {
+    let (folder, net) = (Folder::new("on"), Arc::<Fake>::default());
+    updater(&folder, &net).set_automatic(true);
+    net.answer(text(manifest_of("0.7.0")));
+    let u = updater(&folder, &net);
+    assert!(u.view().automatic, "the choice is kept");
+    assert!(run(u.opened()), "the pop-up opens");
+    assert!(!run(u.opened()), "in one window only");
+    assert_eq!(u.view().update, Some(News { version: "0.7.0".into(), summary: vec!["Faster".into(), "Calmer".into()] }));
+    assert_eq!(net.urls(), [MANIFEST_URL]);
+    // Not due: no request, no pop-up, and Settings still shows the update.
+    let next = updater(&folder, &net);
+    assert!(!run(next.opened()));
+    assert_eq!(next.view().update.unwrap().version, "0.7.0");
+    assert_eq!(net.urls().len(), 1);
+}
+
+#[test]
+fn a_check_waits_three_days_after_a_success_and_one_after_a_failure() {
+    let (folder, net) = (Folder::new("due"), Arc::<Fake>::default());
+    let due = |success: Option<u64>, attempt: Option<u64>| {
+        let ago = |s: Option<u64>| s.map(|s| now_secs() - s);
+        let saved = Saved { automatic: true, last_success: ago(success), last_attempt: ago(attempt), ..Saved::default() };
+        updater(&folder, &net).due(&saved)
+    };
+    assert!(due(None, None));
+    assert!(!due(Some(3 * DAY - 60), Some(3 * DAY - 60)));
+    assert!(due(Some(3 * DAY + 60), Some(3 * DAY + 60)));
+    assert!(!due(Some(9 * DAY), Some(DAY - 60)), "a failure is not tried again at the next start");
+    assert!(due(Some(9 * DAY), Some(DAY + 60)));
+}
+
+#[test]
+fn a_failed_automatic_check_is_quiet_saves_the_attempt_and_asks_nobody_else() {
+    let (folder, net) = (Folder::new("failed"), Arc::<Fake>::default());
+    let u = updater(&folder, &net);
+    u.set_automatic(true);
+    net.answer(Err("offline".into()));
+    assert!(!run(u.opened()));
+    assert_eq!(net.urls(), [MANIFEST_URL], "GitHub is asked only for a person who pressed the button");
+    let saved = u.saved();
+    assert!(saved.last_attempt.is_some() && saved.last_success.is_none());
+    assert_eq!((u.view().status, u.view().message), (Status::Idle, None));
+    assert!(!run(updater(&folder, &net).opened()), "not at the next start");
+    assert_eq!(net.urls().len(), 1);
+}
+
+#[test]
+fn an_unchanged_manifest_still_offers_the_update_that_was_put_off() {
+    let (folder, net) = (Folder::new("etag"), Arc::<Fake>::default());
+    let u = updater(&folder, &net);
+    net.answer(text(manifest_of("0.7.0")));
+    assert_eq!(run(u.check_now()).status, Status::Available);
+    u.not_now();
+    net.answer(Ok(Fetched::NotModified));
+    assert_eq!(run(u.check_now()).status, Status::Available);
+    let asked = net.asked.lock().unwrap().clone();
+    assert_eq!((asked[0].1.as_deref(), asked[1].1.as_deref()), (None, Some("\"one\"")));
+    // The same answer, read by the version it offers, means up to date.
+    net.answer(Ok(Fetched::NotModified));
+    let newer = updater_at("0.7.0", false, &folder, &net);
+    assert_eq!(newer.view().update, None);
+    let seen = run(newer.check_now());
+    assert_eq!((seen.status, seen.update), (Status::UpToDate, None));
+}
+
+#[test]
+fn a_press_ignores_the_timers_and_falls_back_to_github_once() {
+    let (folder, net) = (Folder::new("manual"), Arc::<Fake>::default());
+    folder.write(&Saved { last_success: Some(now_secs()), last_attempt: Some(now_secs()), ..Saved::default() });
+    let u = updater(&folder, &net);
+    net.answer(Err("HTTP 503".into()));
+    net.answer(text(json!([release("mac-v0.7.1", &["ks-forge-v0.7.1-macos-arm64.dmg"])]).to_string()));
+    let seen = run(u.check_now());
+    assert_eq!((seen.status, seen.update.unwrap().version.as_str()), (Status::Available, "0.7.1"));
+    assert_eq!(net.urls(), [MANIFEST_URL.to_owned(), repo().releases_api_url()]);
+    assert_eq!(u.notes_url(), Some(format!("https://github.com/{REPO}/releases/tag/mac-v0.7.1")));
+    net.answer(Err("offline".into()));
+    net.answer(Err("offline".into()));
+    let seen = run(u.check_now());
+    assert_eq!(seen.status, Status::CouldNotCheck);
+    assert!(seen.update.is_some(), "the update found before stays in Settings");
+    assert_eq!(net.urls().len(), 4, "never more than two requests for one press");
+}
+
+#[test]
+fn entries_that_are_not_ours_or_not_newer_are_never_offered() {
+    let (folder, net) = (Folder::new("bad"), Arc::<Fake>::default());
+    let u = updater(&folder, &net);
+    let dmg = "ks-forge-v0.7.0-macos-arm64.dmg";
+    for (tag, asset) in [("v0.7.0/../x", dmg), ("v0.8.0", dmg), ("v0.7.0", "../a.dmg"), ("v0.7.0", "a%2f.dmg"), ("v0.7.0", "a?.dmg")] {
+        net.answer(text(manifest_with("0.7.0", tag, asset, &"a".repeat(64))));
+        net.answer(Err("offline".into()));
+        assert_eq!(run(u.check_now()).status, Status::CouldNotCheck, "{tag} {asset}");
+        assert_eq!(u.saved().entry, None);
+    }
+    for version in ["0.6.1", "0.5.0"] {
+        net.answer(text(manifest_of(version)));
+        assert_eq!(run(u.check_now()).status, Status::UpToDate, "{version}");
+    }
+}
+
+/// The window was in use: the pop-up comes at the next start, where it needs no request.
+#[test]
+fn a_pop_up_that_had_to_wait_comes_once_at_the_next_start() {
+    let (folder, net) = (Folder::new("later"), Arc::<Fake>::default());
+    let u = updater(&folder, &net);
+    u.set_automatic(true);
+    net.answer(text(manifest_of("0.7.0")));
+    assert!(run(u.opened()));
+    u.show_at_next_start();
+    let next = updater(&folder, &net);
+    assert!(run(next.opened()));
+    assert!(!run(updater(&folder, &net).opened()), "shown once");
+    next.show_at_next_start();
+    next.set_automatic(false);
+    assert!(!run(updater(&folder, &net).opened()), "switched off, it does not come by itself");
+    assert_eq!(net.urls().len(), 1);
+}
+
+#[test]
+fn a_dev_build_asks_nobody_and_says_so() {
+    let (folder, net) = (Folder::new("dev"), Arc::<Fake>::default());
+    let entry = own_entry(&manifest_of("9.0.0"));
+    folder.write(&Saved { automatic: true, show_at_start: true, entry, ..Saved::default() });
+    for (version, dev) in [("0.6.1", true), ("0.0.0", false), ("0.6.1-dev+abc1234", false)] {
+        let u = updater_at(version, dev, &folder, &net);
+        assert!(!run(u.opened()));
+        let seen = run(u.check_now());
+        assert_eq!(seen.message, Some(Note { key: "update.devBuild".into(), params: json!({}), failure: false }));
+        assert_eq!(seen.update, None);
+        assert!(!run(u.download()) && run(u.install()).is_none());
+    }
+    assert!(net.urls().is_empty());
+}
 
 // issue: FG-026
 #[test]
-fn every_answer_of_the_signed_install_becomes_a_word_for_the_interface() {
-    use install::Why;
-    let word = |r| opened_from(r, "0.6.0");
-    assert_eq!(word(Ok(Installation::Installing)), Ok("installing"));
-    let whys = [Why::NotSigned, Why::DevBuild, Why::NotPackaged, Why::DiskImage, Why::Translocated, Why::NotWritable, Why::QuarantineRemains];
-    for why in whys {
-        assert_eq!(word(Ok(Installation::Handed { how: Opened::Mac, why })), Ok("macos-closes"), "{why:?}");
+fn a_release_that_is_not_signed_by_us_is_refused_before_the_download() {
+    let (folder, net) = (Folder::new("refused"), Arc::<Fake>::default());
+    folder.write(&Saved { entry: own_entry(&manifest_of("0.7.0")), ..Saved::default() });
+    let u = updater(&folder, &net);
+    net.answer(text(format!("{}  ks-forge-v0.7.0-macos-arm64.dmg\n", "a".repeat(64))));
+    net.answer(text("bm90IG91cnM=".into()));
+    assert!(!run(u.download()));
+    let base = format!("https://github.com/{REPO}/releases/download/v0.7.0/");
+    assert_eq!(net.urls(), [format!("{base}SHA256SUMS"), format!("{base}SHA256SUMS.sig")], "addresses the app builds itself, and no installer");
+    assert_eq!(message(&u), ("common.appUpdate.refused".into(), true));
+    // A list that cannot be fetched is a failed download, never an unchecked install.
+    net.answer(Err("HTTP 404".into()));
+    assert!(!run(u.download()));
+    assert_eq!(message(&u), ("common.appUpdate.downloadFailed".into(), true));
+    assert!(u.view().progress.is_none() && u.view().update.is_some(), "it can be tried again");
+}
+
+// issue: FG-028
+#[test]
+fn only_a_download_can_be_installed_and_a_changed_file_is_never_opened() {
+    let (folder, net) = (Folder::new("ready"), Arc::<Fake>::default());
+    let u = updater(&folder, &net);
+    assert!(!run(u.download()), "nothing found");
+    assert_eq!(run(u.install()), None, "nothing downloaded");
+    assert_eq!(u.view().message, None);
+    let installer = folder.0.join("ks-forge-v0.7.0.txt");
+    let files = Files { installer: installer.clone(), sha256: "a".repeat(64), sums: String::new(), signature: String::new() };
+    // Changed after the download was checked, while the question stood open.
+    std::fs::write(&installer, b"other").unwrap();
+    u.keep(Some(files.clone()));
+    assert_eq!(run(u.install()), None);
+    assert_eq!(message(&u), ("common.appUpdate.damaged".into(), true));
+    assert!(u.keep(None).is_none(), "taken once");
+    // The person keeps the app open: the download is given up.
+    u.keep(Some(files));
+    u.keep_open();
+    assert_eq!(message(&u), ("update.notInstalled".into(), true));
+    assert_eq!(run(u.install()), None);
+}
+
+/// ks-utility's throwaway test key and its signature of the list.
+// issue: FG-026
+#[test]
+fn only_the_signed_checksum_of_the_offered_file_counts() {
+    const KEY: &str = "MCowBQYDK2VwAyEALD0hsMrYsmZD8d0wpiFzNCFuv8BlVozr3RPnNQP7QC4=";
+    const SIG: &str = "/xe+LaYPr6pkZekh/Rsfs4M/84pNlAFguwHCigM7befRl4Lyh6iNLNbrEwS18eTbJjDgjRsZN4AYnsxcNa1fCw==";
+    const SUM: &str = "6105d6cc76af400325e94d588ce511be5bfdbb73b437dc51eca43917d7a43e3d";
+    let signed = format!("{SUM}  player-v1.1.0-macos-arm64.dmg\n");
+    let offer = |asset: &str, sha256: Option<&str>| Offer {
+        version: "1.1.0".into(),
+        tag: "v1.1.0".into(),
+        asset: asset.into(),
+        sha256: sha256.map(Into::into),
+        summary: vec![],
+    };
+    let ours = "player-v1.1.0-macos-arm64.dmg";
+    assert_eq!(vouched_checksum(&offer(ours, None), &signed, SIG, &[KEY]).as_deref(), Some(SUM));
+    assert_eq!(vouched_checksum(&offer(ours, Some(SUM)), &signed, SIG, &[KEY]).as_deref(), Some(SUM));
+    assert_eq!(vouched_checksum(&offer(ours, Some(&"a".repeat(64))), &signed, SIG, &[KEY]), None, "the manifest named another file");
+    assert_eq!(vouched_checksum(&offer("other.dmg", None), &signed, SIG, &[KEY]), None, "not in the list");
+    assert_eq!(vouched_checksum(&offer(ours, None), &signed.replace("6105", "6106"), SIG, &[KEY]), None, "changed after signing");
+    assert_eq!(vouched_checksum(&offer(ours, None), &signed, SIG, &SUITE_PUBLIC_KEYS), None, "another key");
+}
+
+// issue: FG-026
+#[test]
+fn what_the_install_answers_is_what_the_interface_shows() {
+    let shown = |how| {
+        let (m, after) = handed(how);
+        (Note::new(&m, false).key, after.as_millis())
+    };
+    assert_eq!(shown(Installation::Installing), ("common.appUpdate.installing".into(), 1500));
+    for why in [Why::NotSigned, Why::DevBuild, Why::NotPackaged, Why::DiskImage, Why::Translocated, Why::NotWritable, Why::QuarantineRemains] {
+        assert_eq!(shown(Installation::Handed { how: Opened::Mac, why }), ("common.appUpdate.openedMacCloses".into(), 6000), "{why:?}");
     }
-    assert_eq!(word(Ok(Installation::Handed { how: Opened::Windows, why: Why::NotMac })), Ok("windows"));
-    for r in [Refusal::Signature, Refusal::Checksum, Refusal::WrongApp, Refusal::NotNewer] {
-        assert_eq!(word(Err(InstallError::Refused(r))), Ok("refused"), "{r:?}");
+    assert_eq!(shown(Installation::Handed { how: Opened::Windows, why: Why::NotMac }), ("common.appUpdate.openedWindows".into(), 1000));
+    for r in [Refusal::Signature, Refusal::Checksum, Refusal::WrongApp, Refusal::NotNewer, Refusal::PreviouslyFailed] {
+        assert_eq!(why_not(&InstallError::Refused(r)), msg!("common.appUpdate.refused"), "{r:?}");
     }
-    assert_eq!(word(Err(InstallError::Refused(Refusal::PreviouslyFailed))), Err(msg!("update.previouslyFailed", version = "0.6.0")));
-    assert_eq!(word(Err(InstallError::Io(std::io::Error::other("disk full")))), Err(msg!("common.appUpdate.installFailed", detail = "disk full")));
+    assert_eq!(why_not(&InstallError::Io(std::io::Error::other("disk full"))), msg!("common.appUpdate.installFailed", detail = "disk full"));
+}
+
+/// The interface reads these names (ks-utility's `UpdatesState`).
+#[test]
+fn the_view_has_the_names_the_interface_reads() {
+    let (folder, net) = (Folder::new("view"), Arc::<Fake>::default());
+    let seen = updater(&folder, &net).show(|v| {
+        v.status = Status::CouldNotCheck;
+        v.update = Some(News { version: "1.0.0".into(), summary: vec!["A".into()] });
+        v.progress = Some(percent(50, Some(200)));
+        v.message = Some(Note::new(&msg!("common.appUpdate.downloadFailed", detail = "x"), true));
+    });
+    assert_eq!(
+        serde_json::to_value(seen).unwrap(),
+        json!({ "version": "0.6.1", "automatic": false, "status": "couldNotCheck", "update": { "version": "1.0.0", "summary": ["A"] },
+            "progress": 25, "message": { "key": "common.appUpdate.downloadFailed", "params": { "detail": "x" }, "failure": true }, "rolledBack": null })
+    );
+    assert_eq!((percent(5, None), percent(9, Some(0)), percent(300, Some(200))), (0, 0, 100));
 }
 
 // issue: FG-026
 #[test]
 fn the_update_must_carry_this_apps_identifier() {
-    let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-    assert_eq!(conf["identifier"].as_str(), Some(BUNDLE_ID));
+    let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let (folder, net) = (Folder::new("identifier"), Arc::<Fake>::default());
+    let id = |dev| updater_at("0.6.1", dev, &folder, &net).trust.bundle_id;
+    assert_eq!(conf["identifier"].as_str(), Some(id(false).as_str()));
+    assert_eq!(id(true), format!("{BUNDLE_ID}.dev"));
 }
 
-// issue: FG-026
 #[test]
-fn the_signed_checksums_come_from_the_release_that_is_installed() {
-    let dmg = |v: &str| format!("ks-forge-v{v}-macos-arm64.dmg");
-    let list = format!(
-        "[{},{}]",
-        entry("mac-v0.6.0", &[&dmg("0.6.0"), "SHA256SUMS", "SHA256SUMS.sig"]),
-        entry("v0.5.0", &[&dmg("0.5.0"), "SHA256SUMS", "SHA256SUMS.sig"])
-    );
-    let found = |json: &str| {
-        let release = app_update::parse_releases(json, &repo(), Platform::MacosArm64).unwrap().release;
-        let asset = app_update::pick_asset(&release.assets, Platform::MacosArm64, &repo()).unwrap().clone();
-        Found::new(release.version.clone(), asset, &release)
-    };
-    let f = found(&list);
-    let base = format!("https://github.com/{REPO}/releases/download/mac-v0.6.0/");
-    assert_eq!(f.installer.url, format!("{base}{}", dmg("0.6.0")));
-    assert_eq!(f.sums.unwrap().url, format!("{base}SHA256SUMS"));
-    assert_eq!(f.signature.unwrap().url, format!("{base}SHA256SUMS.sig"));
-    // No signature: ks-utility hands the disk image to the system (`Why::NotSigned`). No checksums:
-    // it is opened as before.
-    let f = found(&format!("[{}]", entry("v0.6.0", &[&dmg("0.6.0"), "SHA256SUMS"])));
-    assert!(f.sums.is_some() && f.signature.is_none());
-    let f = found(&format!("[{}]", entry("v0.6.0", &[&dmg("0.6.0")])));
-    assert!(f.sums.is_none() && f.signature.is_none());
+fn each_platform_takes_its_own_newest_release_from_githubs_list() {
+    let list = json!([
+        release("windows-v0.4.0", &["ks-forge-v0.4.0-windows-x64-setup.exe"]),
+        release("mac-v0.3.0", &["ks-forge-v0.3.0-macos-arm64.dmg"]),
+        release("v0.2.0", &["ks-forge-v0.2.0-macos-arm64.dmg", "ks-forge-v0.2.0-windows-x64-setup.exe"])
+    ])
+    .to_string();
+    let found = |p, key: &str| entry_from_releases(&list, &repo(), p).unwrap()["apps"][APP][PART][key].clone();
+    let mac = found(MAC, "macos");
+    assert_eq!((mac["tag"].as_str(), mac["asset"].as_str()), (Some("mac-v0.3.0"), Some("ks-forge-v0.3.0-macos-arm64.dmg")));
+    let win = found(Platform::WindowsX64, "windows");
+    assert_eq!((win["tag"].as_str(), win["asset"].as_str()), (Some("windows-v0.4.0"), Some("ks-forge-v0.4.0-windows-x64-setup.exe")));
+}
+
+/// The real requests, to a server on this computer.
+#[test]
+fn texts_and_files_come_over_http_whole_or_not_at_all() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            let mut request = Vec::new();
+            let mut byte = [0];
+            while !request.ends_with(b"\r\n\r\n") && matches!(c.read(&mut byte), Ok(1)) {
+                request.push(byte[0]);
+            }
+            let request = String::from_utf8_lossy(&request).to_lowercase();
+            let answer = match request.split(' ').nth(1).unwrap() {
+                "/same" if request.contains("if-none-match: \"one\"") => "304 Not Modified\r\n\r\n",
+                "/same" | "/file" => "200 OK\r\nETag: \"one\"\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+                "/cut" => "200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nhello",
+                _ => "404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            };
+            let _ = write!(c, "HTTP/1.1 {answer}");
+        }
+    });
+    let get = |path: &str, max, etag| run(Web.get(&format!("{base}{path}"), max, etag));
+    assert_eq!(get("/same", 5, None), Ok(Fetched::Text { body: "hello".into(), etag: Some("\"one\"".into()) }));
+    assert_eq!(get("/same", 5, Some("\"one\"")), Ok(Fetched::NotModified));
+    assert_eq!(get("/same", 4, None), Err("response too large".into()));
+    assert_eq!(get("/none", 5, None), Err("HTTP 404".into()));
+    let folder = Folder::new("http");
+    let file = folder.0.join("a.dmg");
+    let seen = Mutex::new(0);
+    let save = |path: &str| run(Web.save(&format!("{base}{path}"), &file, |p| *seen.lock().unwrap() = p));
+    assert_eq!(save("/file"), Ok(()));
+    assert_eq!((std::fs::read(&file).unwrap().as_slice(), *seen.lock().unwrap()), (&b"hello"[..], 100));
+    assert!(save("/cut").is_err(), "a download that ends early is a failure");
 }
 
 #[cfg(target_os = "macos")]
 mod mac {
     use std::cell::RefCell;
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::BTreeMap;
     use std::fs;
-    use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
 
-    use ks_utility::app_update::confirm;
     use ks_utility::app_update::install::{Context, Options, bundle_info, install_with_options, quarantine_remains};
-    use ks_utility::sha256::{sha256_file, sha256_hex};
+    use ks_utility::app_update::signature::{SIGNATURE_NAME, SUMS_NAME};
+    use ks_utility::sha256::sha256_file;
 
     use super::*;
 
@@ -73,24 +455,7 @@ mod mac {
     const ID: &str = "com.example.forge-test";
     const DMG: &str = "ks-forge-v0.6.0-macos-arm64.dmg";
 
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("ksforge-signed-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(dir.join("home")).unwrap();
-            Folder(dir.canonicalize().unwrap())
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn run(program: &str, args: &[&str]) -> String {
+    fn command(program: &str, args: &[&str]) -> String {
         let out = Command::new(program).args(args).output().unwrap_or_else(|e| panic!("{program}: {e}"));
         assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
@@ -115,7 +480,7 @@ mod mac {
         let tool = concat!(env!("CARGO_MANIFEST_DIR"), "/../node_modules/ks-utility/typescript/tools/update-sign.mjs");
         assert!(Path::new(tool).is_file(), "run `npm ci` in shared/ first: the test signs with ks-utility's release tool");
         let path = |n: &str| folder.join(n).to_string_lossy().into_owned();
-        let public = run("node", &[tool, "keygen", &path("key.pem")]);
+        let public = command("node", &[tool, "keygen", &path("key.pem")]);
         fs::write(folder.join("to-sign"), sums).unwrap();
         let out = Command::new("node")
             .args([tool, "sign", &path("to-sign"), &path("to-sign.sig"), "--public-keys", &public])
@@ -126,33 +491,11 @@ mod mac {
         (public, fs::read_to_string(folder.join("to-sign.sig")).unwrap())
     }
 
-    /// Serves `files` by name on this computer, until the test process ends.
-    fn serve(files: HashMap<String, Vec<u8>>) -> String {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            for mut c in listener.incoming().flatten() {
-                let mut request = Vec::new();
-                let mut byte = [0];
-                while !request.ends_with(b"\r\n\r\n") && matches!(c.read(&mut byte), Ok(1)) {
-                    request.push(byte[0]);
-                }
-                let request = String::from_utf8_lossy(&request).into_owned();
-                let name = request.split(' ').nth(1).unwrap_or("/").trim_start_matches('/');
-                let (status, body) = files.get(name).map_or(("404 Not Found", &[][..]), |b| ("200 OK", b));
-                let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-                let _ = c.write_all(body);
-            }
-        });
-        base
-    }
-
     /// An installed app, a newer release of it and the key that signed the release.
     struct Case {
         folder: Folder,
         installed: PathBuf,
-        found: Found,
-        trust: Trust,
+        updater: Updater<Arc<Fake>>,
         started: RefCell<Vec<Vec<String>>>,
     }
 
@@ -163,60 +506,53 @@ mod mac {
         version: Option<&'static str>,
         /// The signed checksums name another file content.
         wrong_sum: bool,
-        /// The checksums were changed after they were signed.
-        wrong_signature: bool,
-        unsigned: bool,
         /// Listed in the release, but the server does not have it.
         missing: Option<&'static str>,
-        /// The server sends other bytes than the release lists.
+        /// The server sends other bytes than the release holds.
         swapped: Option<&'static str>,
     }
 
     impl Case {
         fn new(name: &str, release: Release) -> Case {
             let folder = Folder::new(name);
+            fs::create_dir_all(folder.0.join("home")).unwrap();
             let installed = bundle(&folder.0.join("Applications"), ID, "0.5.0");
             let image = folder.0.join("image");
             bundle(&image, release.id.unwrap_or(ID), release.version.unwrap_or("0.6.0"));
             let dmg = folder.0.join("made.dmg");
             // `makehybrid` attaches no device; `create` can leave its own attached when tests run side by side.
-            run("/usr/bin/hdiutil", &["makehybrid", "-quiet", "-hfs", "-default-volume-name", "Agni Forge Test", "-o", &dmg.to_string_lossy(), &image.to_string_lossy()]);
+            command("/usr/bin/hdiutil", &["makehybrid", "-quiet", "-hfs", "-default-volume-name", "Agni Forge Test", "-o", &dmg.to_string_lossy(), &image.to_string_lossy()]);
             let sha = if release.wrong_sum { "0".repeat(64) } else { sha256_file(&dmg).unwrap() };
-            let mut sums = format!("{sha}  {DMG}\n").into_bytes();
+            let sums = format!("{sha}  {DMG}\n").into_bytes();
             let (public, signature) = sign(&folder.0, &sums);
-            if release.wrong_signature {
-                sums.push(b'\n');
-            }
-            let mut files = HashMap::from([
-                (DMG.to_owned(), fs::read(&dmg).unwrap()),
-                (SUMS_NAME.to_owned(), sums),
-                (SIGNATURE_NAME.to_owned(), signature.into_bytes()),
-            ]);
-            let listed: BTreeMap<String, (u64, String)> = files.iter().map(|(n, b)| (n.clone(), (b.len() as u64, sha256_hex(b)))).collect();
+            let mut files =
+                HashMap::from([(DMG.to_owned(), fs::read(&dmg).unwrap()), (SUMS_NAME.to_owned(), sums), (SIGNATURE_NAME.to_owned(), signature.into_bytes())]);
             if let Some(n) = release.missing {
                 files.remove(n);
             }
             if let Some(b) = release.swapped.and_then(|n| files.get_mut(n)) {
-                b[0] ^= 1;
+                b[0] = if b[0] == b'0' { b'1' } else { b'0' };
             }
-            let base = serve(files);
-            let asset = |n: &str| Asset { name: n.into(), size: listed[n].0, url: format!("{base}{n}"), sha256: listed[n].1.clone() };
-            let found = Found {
-                version: "0.6.0".into(),
-                installer: asset(DMG),
-                sums: Some(asset(SUMS_NAME)),
-                signature: (!release.unsigned).then(|| asset(SIGNATURE_NAME)),
-            };
-            let trust = Trust { public_keys: vec![public], bundle_id: ID.into(), current_version: "0.5.0".into() };
-            Case { folder, installed, found, trust, started: RefCell::default() }
+            let net = Arc::<Fake>::default();
+            *net.files.lock().unwrap() = files;
+            folder.write(&Saved { entry: own_entry(&manifest_with("0.6.0", "mac-v0.6.0", DMG, &sha)), ..Saved::default() });
+            let mut updater = updater_at("0.5.0", false, &folder, &net);
+            updater.trust = Trust { public_keys: vec![public], bundle_id: ID.into(), current_version: "0.5.0".into() };
+            Case { folder, installed, updater, started: RefCell::default() }
         }
 
-        /// The download and the install, as `Updater::install`, for the bundle in the folder.
-        async fn install(&self, retry_failed: bool) -> Result<&'static str, Msg> {
-            let files = fetch_files(&self.found, &self.folder.0.join("app-update")).await?;
-            let (sums, signature) = files.signed.expect("the release lists its checksums");
-            // Without a signature ks-utility would open the disk image in Finder.
-            let signature = signature.expect("the test never hands a disk image to the system");
+        fn root(&self) -> &Path {
+            &self.folder.0
+        }
+
+        /// The download and the install, as the two steps of `Updater`, for the bundle in the
+        /// folder. Answers with the key of what the person is told.
+        fn install(&self, retry_failed: bool) -> Result<String, String> {
+            let u = &self.updater;
+            if !run(u.download()) {
+                return Err(message(u).0);
+            }
+            let files = u.keep(None).expect("downloaded");
             let start = |c: &[String]| {
                 self.started.borrow_mut().push(c.to_vec());
                 Ok(())
@@ -224,8 +560,10 @@ mod mac {
             let mut gone = Command::new("/usr/bin/true").spawn().unwrap();
             gone.wait().unwrap();
             let ctx = Context { os: "macos", exe: Some(self.installed.join("Contents/MacOS/ks-forge")), pid: gone.id(), start: &start };
-            let options = Options { home: self.folder.0.join("home"), retry_failed, grace_seconds: 30, ceiling_seconds: 3 };
-            opened_from(install_with_options(&files.installer, APP_NAME, &sums, Some(&signature), &self.trust, &ctx, &options), &self.found.version)
+            let options = Options { home: self.root().join("home"), retry_failed, grace_seconds: 30, ceiling_seconds: 3 };
+            install_with_options(&files.installer, APP_NAME, files.sums.as_bytes(), Some(&files.signature), &u.trust, &ctx, &options)
+                .map(|how| Note::new(&handed(how).0, false).key)
+                .map_err(|e| Note::new(&why_not(&e), true).key)
         }
 
         fn version(&self) -> String {
@@ -248,7 +586,7 @@ mod mac {
         /// Runs the swap script that was started last; the app is opened by a script that starts
         /// its program, so no window opens. With `starts`, the new app calls the two helpers.
         fn swap(&self, starts: bool) {
-            let opener = self.folder.0.join("opener.sh");
+            let opener = self.root().join("opener.sh");
             fs::write(&opener, "#!/bin/sh\n( \"$2/Contents/MacOS/ks-forge\" >/dev/null 2>&1 & )\n").unwrap();
             fs::set_permissions(&opener, PermissionsExt::from_mode(0o755)).unwrap();
             let mut c = self.started.borrow().last().unwrap().clone();
@@ -273,14 +611,17 @@ mod mac {
         }
     }
 
+    const INSTALLING: &str = "common.appUpdate.installing";
+    const REFUSED: &str = "common.appUpdate.refused";
+
     // issue: FG-026
-    #[tokio::test]
-    async fn a_signed_update_replaces_the_app_in_place_and_keeps_the_persons_data() {
+    #[test]
+    fn a_signed_update_replaces_the_app_in_place_and_keeps_the_persons_data() {
         let case = Case::new("good", Release::default());
-        let settings = case.folder.0.join("home/Library/Application Support/com.example.forge-test/settings.json");
+        let settings = case.root().join("home/Library/Application Support/com.example.forge-test/settings.json");
         fs::create_dir_all(settings.parent().unwrap()).unwrap();
         fs::write(&settings, "{}").unwrap();
-        assert_eq!(case.install(false).await, Ok("installing"));
+        assert_eq!(case.install(false).as_deref(), Ok(INSTALLING));
         assert_eq!(case.version(), "0.5.0", "nothing is replaced while the app runs");
         case.swap(true);
         assert_eq!(case.version(), "0.6.0");
@@ -290,77 +631,63 @@ mod mac {
     }
 
     // issue: FG-029
-    #[tokio::test]
-    async fn an_update_under_the_new_name_replaces_an_app_that_still_has_the_old_file_name() {
+    #[test]
+    fn an_update_under_the_new_name_replaces_an_app_that_still_has_the_old_file_name() {
         let mut case = Case::new("renamed", Release::default());
         let old = case.installed.with_file_name("KS Forge.app");
         fs::rename(&case.installed, &old).unwrap();
         case.installed = old;
-        assert_eq!(case.install(false).await, Ok("installing"));
+        assert_eq!(case.install(false).as_deref(), Ok(INSTALLING));
         case.swap(true);
         assert_eq!(case.version(), "0.6.0");
         assert_eq!(case.names(), ["KS Forge.app"], "the file keeps its name, and there is one app");
     }
 
     // issue: FG-026
-    #[tokio::test]
-    async fn an_update_that_proves_nothing_is_refused_and_the_installed_app_is_untouched() {
-        let cases = [
-            ("signature", Release { wrong_signature: true, ..Release::default() }),
-            ("checksum", Release { wrong_sum: true, ..Release::default() }),
+    #[test]
+    fn an_update_that_proves_nothing_is_refused_and_the_installed_app_is_untouched() {
+        let refused = |case: &Case, name: &str, why: &str| {
+            let before = case.applications();
+            assert_eq!(case.install(false), Err(why.to_owned()), "{name}");
+            assert_eq!(case.applications(), before, "{name}");
+            assert!(case.started.borrow().is_empty(), "{name}: no swap was started");
+        };
+        for (name, release) in [
             ("other-app", Release { id: Some("com.example.other"), ..Release::default() }),
             ("older", Release { version: Some("0.4.2"), ..Release::default() }),
             ("same", Release { version: Some("0.5.0"), ..Release::default() }),
-        ];
-        for (name, release) in cases {
+            ("sums", Release { swapped: Some(SUMS_NAME), ..Release::default() }),
+            ("signature", Release { swapped: Some(SIGNATURE_NAME), ..Release::default() }),
+        ] {
+            refused(&Case::new(name, release), name, REFUSED);
+        }
+        for (name, release) in [("checksum", Release { wrong_sum: true, ..Release::default() }), ("file", Release { swapped: Some(DMG), ..Release::default() })] {
             let case = Case::new(name, release);
-            let before = case.applications();
-            assert_eq!(case.install(false).await, Ok("refused"), "{name}");
-            assert_eq!(case.applications(), before, "{name}");
-            assert!(case.started.borrow().is_empty(), "{name}: no swap was started");
+            refused(&case, name, "common.appUpdate.damaged");
+            assert!(!case.root().join("app-update").join(DMG).exists(), "{name}: deleted");
+        }
+        for n in [DMG, SUMS_NAME, SIGNATURE_NAME] {
+            refused(&Case::new("missing", Release { missing: Some(n), ..Release::default() }), n, "common.appUpdate.downloadFailed");
         }
         // A good release, but signed by a key that is not the suite's.
         let mut case = Case::new("other-key", Release::default());
-        case.trust.public_keys = Trust::suite(BUNDLE_ID, "0.5.0").public_keys;
-        let before = case.applications();
-        assert_eq!(case.install(false).await, Ok("refused"));
-        assert_eq!(case.applications(), before);
+        case.updater.trust.public_keys = Trust::suite(BUNDLE_ID, "0.5.0").public_keys;
+        refused(&case, "other-key", REFUSED);
     }
 
     // issue: FG-026
-    #[tokio::test]
-    async fn a_listed_file_that_is_missing_or_changed_stops_the_update() {
-        for n in [SUMS_NAME, SIGNATURE_NAME] {
-            let case = Case::new("missing", Release { missing: Some(n), ..Release::default() });
-            assert_eq!(case.install(false).await, Err(msg!("common.appUpdate.downloadFailed", detail = "HTTP 404")), "{n}");
-        }
-        for n in [DMG, SUMS_NAME, SIGNATURE_NAME] {
-            let case = Case::new("swapped", Release { swapped: Some(n), ..Release::default() });
-            assert_eq!(case.install(false).await, Err(msg!("common.appUpdate.damaged")), "{n}");
-            assert!(!case.folder.0.join("app-update").join(n).exists(), "{n} is deleted");
-        }
-    }
-
-    // issue: FG-026
-    #[tokio::test]
-    async fn a_release_without_a_signature_still_brings_its_checksums() {
-        let case = Case::new("unsigned", Release { unsigned: true, ..Release::default() });
-        let files = fetch_files(&case.found, &case.folder.0.join("app-update")).await.unwrap();
-        assert!(matches!(files.signed, Some((_, None))), "ks-utility then hands the disk image to the system");
-    }
-
-    // issue: FG-026
-    #[tokio::test]
-    async fn a_version_that_does_not_start_is_put_back_and_installed_again_only_when_asked() {
+    #[test]
+    fn a_version_that_does_not_start_is_put_back_and_installed_again_only_when_asked() {
         let case = Case::new("rollback", Release::default());
-        assert_eq!(case.install(false).await, Ok("installing"));
+        assert_eq!(case.install(false).as_deref(), Ok(INSTALLING));
         case.swap(false);
         assert_eq!(case.version(), "0.5.0", "the previous app is back");
         assert_eq!(case.names(), ["Agni Forge.app"]);
         let before = case.applications();
-        assert_eq!(case.install(false).await, Err(msg!("update.previouslyFailed", version = "0.6.0")));
+        assert_eq!(case.install(false), Err(REFUSED.into()));
         assert_eq!(case.applications(), before);
-        assert_eq!(case.install(true).await, Ok("installing"));
+        // "Install" in the pop-up is the person asking (`Updater::install`).
+        assert_eq!(case.install(true).as_deref(), Ok(INSTALLING));
         case.swap(true);
         assert_eq!(case.version(), "0.6.0");
     }

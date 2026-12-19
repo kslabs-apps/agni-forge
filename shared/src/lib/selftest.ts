@@ -4,6 +4,7 @@
 // A production build has none of this: main.tsx loads it only where `__KS_SELFTEST__` is true.
 
 import { getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
+import { openUpdateDialog } from "./updates.ts";
 import { app } from "./app.ts";
 import { leaves, paneGeometryProblems, rowsFit, type Rect } from "./layout.ts";
 import { api } from "./tauri.ts";
@@ -204,7 +205,8 @@ async function steps(begin: Begin): Promise<void> {
   });
 
   // FG-028: an update asks before it stops a running command. Nothing can be installed here: no update
-  // was looked for, so going on ends at "no update found".
+  // was looked for, so going on ends at "nothing to install". The question is asked over the update
+  // pop-up (here with a made-up version), and an Escape there leaves the pop-up open.
   await step("update-question", async () => {
     const dialog = () => document.querySelector<HTMLElement>(".dialog");
     await app.installUpdate();
@@ -212,18 +214,25 @@ async function steps(begin: Begin): Promise<void> {
     const ptyId = session().ptyId!;
     await api.write(ptyId, `${sleeperCommand(windows)}\r`);
     await until("running program seen", async () => (await api.busy([ptyId])).includes(ptyId), 10000);
+    const made = { ...app.updates.getState(), update: { version: "99.0.0", summary: ["A", "B"] } };
+    const popUp = openUpdateDialog({ ...app.updates, getState: () => made });
+    if (document.activeElement?.className !== "ks-update-not-now") throw new Error("Not now does not have the focus");
     for (const answer of ["Escape", "cancel", "anyway"] as const) {
       const done = app.installUpdate();
       await until("the question", () => !!dialog());
       const [cancel, anyway] = dialog()!.querySelectorAll<HTMLButtonElement>(".dialog-buttons button");
       if (cancel.textContent !== t("common.cancel") || anyway.textContent !== t("update.busyOk")) throw new Error(`buttons ${cancel.textContent}, ${anyway.textContent}`);
       if (document.activeElement !== cancel) throw new Error("Cancel does not have the focus");
+      const at = anyway.getBoundingClientRect();
+      if (document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2) !== anyway) throw new Error("the question is behind something");
       if (answer === "Escape") cancel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       else (answer === "cancel" ? cancel : anyway).click();
       await until("the question closes", () => !dialog());
       await done;
-      if (session().ptyId !== ptyId || app.updates.getState().phase === "downloading") throw new Error(`${answer}: something was started or stopped`);
+      if (session().ptyId !== ptyId || app.updates.getState().progress !== null) throw new Error(`${answer}: something was started or stopped`);
+      if (!popUp.isOpen()) throw new Error(`${answer}: the update pop-up closed with the question`);
     }
+    popUp.close();
     await until("program ended", async () => !(await api.busy([ptyId])).includes(ptyId), 30000);
   });
 

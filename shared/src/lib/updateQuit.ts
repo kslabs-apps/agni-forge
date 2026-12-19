@@ -1,25 +1,21 @@
-// What the window does before, during and after "Download and install" (Rust's `updates.rs`, ks-utility's
-// update store).
-import { INSTALL_QUIT_AFTER_MS, MAC_QUIT_AFTER_MS } from "ks-utility";
-
-/** Rust's message for a version that was put back before because it did not start; Retry installs it anyway. */
-export const PREVIOUSLY_FAILED = "update.previouslyFailed";
-
-/** The note when the person kept the app open after the download. */
-export const NOT_INSTALLED = "update.notInstalled";
+// What the window does after "Install" in the update pop-up (Rust's `updates.rs` does the work).
 
 export interface UpdateSteps {
   /** Whether a command runs in any terminal of any window. Let it fail: `mayQuit` then asks. */
   busy(): Promise<boolean>;
   /** The question "Quit and update?"; false: keep the app open. */
   ask(): Promise<boolean>;
-  download(): Promise<void>;
-  install(): Promise<string>;
+  /** False: there is nothing to install, and the pop-up says why. */
+  download(): Promise<boolean>;
+  /** The person kept the app open after the download. */
+  keepOpen(): Promise<void>;
+  /** The milliseconds the app stays before it must quit; null when nothing was installed. */
+  install(): Promise<number | null>;
 }
 
 /** Whether the app may quit for the update: nothing runs, or the person said so. A look that failed
  * proves nothing, so it asks too. */
-export async function mayQuit(steps: Pick<UpdateSteps, "busy" | "ask">): Promise<boolean> {
+async function mayQuit(steps: Pick<UpdateSteps, "busy" | "ask">): Promise<boolean> {
   let busy = true;
   try {
     busy = await steps.busy();
@@ -30,27 +26,17 @@ export async function mayQuit(steps: Pick<UpdateSteps, "busy" | "ask">): Promise
 }
 
 /**
- * Downloads, looks once more for a running command, and only then installs. The second look cannot come
- * later: once `install` has answered, ks-utility's swap script waits for the app to quit and installs
- * then, with no way to call it off. Saying no leaves everything as it was.
+ * Looks for a running command, downloads, looks once more, and only then installs. The second look
+ * cannot come later: once `install` has answered, ks-utility's swap script waits for the app to quit
+ * and installs then, with no way to call it off. Saying no leaves everything as it was. Answers when
+ * the app saves and quits, in milliseconds from now; null when it stays open.
  */
-export async function downloadThenInstall(steps: UpdateSteps): Promise<string> {
-  await steps.download();
-  if (!(await mayQuit(steps))) throw { code: NOT_INSTALLED, params: {} };
-  return steps.install();
-}
-
-/** When the app saves and quits, in milliseconds from now; `null` when it stays open: an update
- * that was refused, or failed, changed nothing. */
-export function quitDelay(opened: string | null): number | null {
-  switch (opened) {
-    case "installing":
-      return INSTALL_QUIT_AFTER_MS;
-    case "macos-closes":
-      return MAC_QUIT_AFTER_MS;
-    case "windows":
-      return 1000;
-    default:
-      return null;
+export async function updateThenQuit(steps: UpdateSteps): Promise<number | null> {
+  if (!(await mayQuit(steps))) return null;
+  if (!(await steps.download())) return null;
+  if (!(await mayQuit(steps))) {
+    await steps.keepOpen();
+    return null;
   }
+  return steps.install();
 }

@@ -8,7 +8,7 @@ status: approved by the owner on 2026-11-24 (as KS Forge, Rust/Tauri stack); v0.
 
 # First version plan
 
-A fast, private terminal for macOS and Windows, easy for someone opening a terminal for the first time and deep enough for daily power use: tabs, split panes, profiles, themes, fonts, shortcuts, a command palette and shell integration, all set from a settings screen or a settings file. Free, no ads, no analytics, no account, no network except the daily update check.
+A fast, private terminal for macOS and Windows, easy for someone opening a terminal for the first time and deep enough for daily power use: tabs, split panes, profiles, themes, fonts, shortcuts, a command palette and shell integration, all set from a settings screen or a settings file. Free, no ads, no analytics, no account, no network except for its own updates (section 6).
 
 The reference terminals (Wave Terminal, Warp, the "terminal stack" article) are used for the list of features and the feel only. No code, icons, themes, layouts or other assets come from them; everything here is written and drawn for this app.
 
@@ -75,21 +75,27 @@ The interface is in English and Hindi through `ks-utility` (its `specs/languages
 
 ## 6. App updates
 
-Through `ks-utility`'s shared app-update helpers (Rust `ks_utility::app_update`, as `ks-download-manager` does): the "App updates" section in settings with the shared `common.appUpdate.*` texts, the daily automatic check (on by default, a switch turns it off, the shared privacy note beside it), SHA-256 check of the download, then the installer is started and the app quits (Windows), or the app is replaced in place (macOS, below). This check is the app's one network request.
+The suite's shared updater (D67; ks-utility [app-update](https://github.com/kslabs-apps/ks-utility/blob/main/specs/app-update.md)). The user decides every update, and updates are the app's one use of the network.
 
-**macOS, in place (`FG-026`):** Rust (`updates.rs`) downloads the disk image, `SHA256SUMS` and `SHA256SUMS.sig` listed in that release, each checked against GitHub's digest, and calls ks-utility's `app_update::install::install_retrying` with `Trust::suite("com.ks.forge", <running version>)` (ks-utility [Signed updates](https://github.com/kslabs-apps/ks-utility/blob/main/specs/app-update.md#signed-updates)). What the app does with the answer:
+- **Where:** Settings, **Updates** is ks-utility's shared section (`mountUpdatesSection`, styled by `.ks-update-*` in `styles.css`): the version, the switch **Check for updates automatically** (**off** by default, saved at once; the daily check of older versions, `autoUpdate` in the settings file, is not carried over), **Check for updates** with its result, and "Update available (vX.Y.Z)" until it is installed. Check for Updates in the menu and the palette opens Settings there and checks.
+- **Switched off, the app makes no update request** until the button is pressed. Switched on, it asks once when the app is opened (its first window, not each one), only when 3 days have passed since the last answer and 1 day since the last attempt. No timer, no retry.
+- **Check:** the suite's `updates.json` on the KS Labs site with the saved ETag, nothing else sent; the entry `agni-forge`, `app`, this system. Only after a press, and only when that fails: one request for the release list on GitHub. A `304` is read against the saved entry, so an update put off is still offered.
+- **Pop-up:** "Version X is available", what is new as plain text, **Release notes** (in the browser), **Not now** (has the focus) and **Install**. After an automatic check it opens once, right after the start, in the first window. When the person already typed, or something else is open, it waits for the next start. Escape is Not now.
+- **Install:** `SHA256SUMS` and its signature come first, from addresses the app builds itself; the signature must be the suite's, and the file downloaded to `<app data>/app-update/` must match the signed list, then and again right before the install. Then ks-utility's `install_retrying` with `Trust::suite("com.ks.forge", <running version>)` installs it:
 
 | Answer | Interface | The app |
 |---|---|---|
-| Installing | `common.appUpdate.installing` | saves the session and quits after `INSTALL_QUIT_AFTER_MS`; the new version opens by itself |
-| Handed to the system (no signature, a read-only or translocated copy, …), or a release without `SHA256SUMS` | `common.appUpdate.openedMacCloses` | saves and quits after `MAC_QUIT_AFTER_MS`; the person drags the app |
+| Installing (macOS, in place, `FG-026`) | `common.appUpdate.installing` | saves the session and quits after `INSTALL_QUIT_AFTER`; the new version opens by itself |
+| Handed to the system: macOS from a read-only or translocated copy, … | `common.appUpdate.openedMacCloses` | saves and quits after `MAC_QUIT_AFTER`; the person drags the app |
+| Handed to the system: Windows | `common.appUpdate.openedWindows` | saves and quits after a second; the installer goes on |
 | Refused (signature, checksum, another app, not newer) | `common.appUpdate.refused` | stays open; nothing was changed |
-| Refused because this file was put back before | `update.previouslyFailed`, and the button reads **Retry** | stays open; Retry installs it again |
-| An error, or a listed file that cannot be fetched | the error | stays open |
+| An error, or a file that cannot be fetched | the error | stays open |
 
-**A running command (`FG-028`):** when a program runs in any terminal of any window (the rule of quitting by hand, `pty_busy_any`, whatever the setting "Ask before closing" says), **Download and install** and **Retry** first ask "Quit and update?", with **Cancel** focused. A look that fails counts as a running command, so it asks too. The app looks once more after the download and asks again if one runs then; Cancel there installs nothing and says so (`update.notInstalled`). That second look is before the install, not right before the quit: from `install_retrying` on, ks-utility's swap script waits for the app to quit and cannot be called off. So Rust has two commands, `update_download` and `update_install`. The same on macOS and Windows.
+**A running command (`FG-028`):** when a program runs in any terminal of any window (the rule of quitting by hand, `pty_busy_any`, whatever the setting "Ask before closing" says), **Install** first asks "Quit and update?" over the pop-up, with **Cancel** focused. A look that fails counts as a running command, so it asks too. The app looks once more after the download and asks again if one runs then; Cancel there installs nothing and says so (`update.notInstalled`). That second look is before the install, not right before the quit: from `install_retrying` on, ks-utility's swap script waits for the app to quit and cannot be called off. So Rust has two commands, `update_download` and `update_install`. The same on macOS and Windows.
 
-A new version must show that it started: `confirm::on_start()` at process start and `confirm::confirm_startup()` once the first window is up (`startup_confirmed`). Without the second within 60 seconds the previous version is put back.
+**A Mac update that does not start is put back.** A new version must show that it started: `confirm::on_start()` at process start and `confirm::confirm_startup()` once the first window is up (`startup_confirmed`). Without the second within 60 seconds the previous version is put back, and Settings says so until it is dismissed. Install in the pop-up tries that version again.
+
+**DEV builds** ask nobody and say so. **State:** `app-update.json` in the app data folder holds the switch, the last success and attempt, the ETag and this app's entry. `src-tauri/src/updates.rs` owns it and what is shown; every window displays `update-state`.
 
 ## 7. Layout
 

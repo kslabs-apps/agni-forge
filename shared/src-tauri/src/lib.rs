@@ -485,24 +485,65 @@ fn clipboard_write(text: String) -> Result<(), Msg> {
     system::clipboard_write(&text)
 }
 
+/// The Updates section and the pop-up (updates.rs): what they show, also sent to every window as
+/// `update-state` at each change.
 #[tauri::command]
-fn update_due(app: State<App>) -> bool {
-    app.updater.due()
+fn update_state(app: State<App>) -> updates::View {
+    app.updater.view()
+}
+
+/// The window is drawn: the automatic check runs when it is switched on and due. True when this
+/// window should open the update pop-up now.
+#[tauri::command]
+async fn update_opened(app: State<'_, App>) -> Result<bool, Msg> {
+    Ok(app.updater.opened().await)
+}
+
+/// Something else is on the screen: the pop-up comes at the next start instead.
+#[tauri::command]
+fn update_later(app: State<App>) {
+    app.updater.show_at_next_start();
 }
 
 #[tauri::command]
-async fn update_check(app: State<'_, App>) -> Result<updates::Check, Msg> {
-    app.updater.check().await
+fn update_set_automatic(app: State<App>, on: bool) -> updates::View {
+    app.updater.set_automatic(on)
 }
 
 #[tauri::command]
-async fn update_download(app: State<'_, App>) -> Result<(), Msg> {
-    app.updater.download().await
+async fn update_check(app: State<'_, App>) -> Result<updates::View, Msg> {
+    Ok(app.updater.check_now().await)
 }
 
 #[tauri::command]
-async fn update_install(app: State<'_, App>, retry: bool) -> Result<&'static str, Msg> {
-    app.updater.install(retry).await
+async fn update_download(app: State<'_, App>) -> Result<bool, Msg> {
+    Ok(app.updater.download().await)
+}
+
+/// The milliseconds after which the interface saves and quits; `null`: the app stays open.
+#[tauri::command]
+async fn update_install(app: State<'_, App>) -> Result<Option<u64>, Msg> {
+    Ok(app.updater.install().await.map(|after| after.as_millis() as u64))
+}
+
+#[tauri::command]
+fn update_keep_open(app: State<App>) -> updates::View {
+    app.updater.keep_open()
+}
+
+#[tauri::command]
+fn update_not_now(app: State<App>) -> updates::View {
+    app.updater.not_now()
+}
+
+#[tauri::command]
+fn update_open_notes(app: State<App>) -> Result<(), Msg> {
+    app.updater.notes_url().map_or(Ok(()), |url| system::open_url(&url))
+}
+
+#[tauri::command]
+fn update_dismiss_rolled_back(app: State<App>) -> updates::View {
+    app.updater.dismiss_rolled_back()
 }
 
 /// The first window is up: an update that was just installed is good, so its swap script deletes
@@ -696,6 +737,13 @@ pub fn run() {
             });
             tree_watcher.set_paused(true);
             let restore = settings.read().as_deref().map(restore_enabled).unwrap_or(true);
+            let windows = handle.clone();
+            let updater = updates::Updater::new(
+                version.clone(),
+                is_dev(&handle),
+                &data_dir,
+                Box::new(move |v| drop(windows.emit("update-state", v))),
+            );
             app.manage(App {
                 ptys: Arc::new(pty::Ptys::default()),
                 windows: wins::Windows::default(),
@@ -708,7 +756,7 @@ pub fn run() {
                 search_gen: Arc::new(AtomicU64::new(0)),
                 focused,
                 sidebar_visible: AtomicBool::new(false),
-                updater: updates::Updater::new(version.clone(), &data_dir, is_dev(&handle)),
+                updater,
                 home,
                 integration_dir,
                 version,
@@ -803,10 +851,17 @@ pub fn run() {
             export_text_file,
             clipboard_read,
             clipboard_write,
-            update_due,
+            update_state,
+            update_opened,
+            update_later,
+            update_set_automatic,
             update_check,
             update_download,
             update_install,
+            update_keep_open,
+            update_not_now,
+            update_open_notes,
+            update_dismiss_rolled_back,
             startup_confirmed,
             pty_busy_any,
             pty_echo_enabled,

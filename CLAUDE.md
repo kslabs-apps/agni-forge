@@ -44,7 +44,7 @@ The self-test ([Built-in self-test](specs/self-test.md)) drives the real DEV app
 
 ## Constraints
 - Free: no ads, no analytics, no crash reporting.
-- Network: only the app-update check (daily while "Check for updates automatically" is on, and on the button). Nothing about terminal content ever leaves the computer.
+- Network: only app updates: when the user presses Check for updates, or at most once every 3 days after they turned the automatic check on (off by default; `specs/plan.md`, section 6). Nothing about terminal content ever leaves the computer.
 - Shell integration never edits the user's own startup files (`shared/src-tauri/src/integration.rs`).
 - Speed claims only from measurements in `docs/benchmarks.md`.
 - Dependencies: `specs/dependencies.md` before adding any crate or package; every one listed with its licence in `docs/THIRD_PARTY.md`.
