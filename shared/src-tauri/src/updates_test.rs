@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use ks_utility::app_update::install::{Opened, Refusal, Why};
-use ks_utility::app_update::signature::{SIGNATURE_NAME, SUITE_PUBLIC_KEYS, SUMS_NAME};
+use ks_utility::app_update::signature::SUITE_PUBLIC_KEYS;
 
 const DAY: u64 = 24 * 60 * 60;
 const MAC: Platform = Platform::MacosArm64;
@@ -446,6 +446,7 @@ mod mac {
     use std::process::Command;
 
     use ks_utility::app_update::install::{Context, Options, bundle_info, install_with_options, quarantine_remains};
+    use ks_utility::app_update::signature::{SIGNATURE_NAME, SUMS_NAME};
     use ks_utility::sha256::sha256_file;
 
     use super::*;
