@@ -4,6 +4,8 @@ All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-20
+
 - **Updates you control:** automatic checks are now off until you turn them on in Settings, and run at most once every 3 days. When there is a new version, a window shows what is new and you choose **Install** or **Not now**. The daily check of older versions is not carried over.
 - **Safer updates:** every update must carry the KS Labs signature, on Windows too, before it is downloaded and installed.
 - **A running command is still safe:** Install asks first when a command runs in any window, and asks again after the download if one was started meanwhile.
