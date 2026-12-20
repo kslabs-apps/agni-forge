@@ -1,3 +1,7 @@
+# 2026-12-20
+
+* **Update**: [Issues](issues.md) `FG-039`: after **Install** the app ends whatever the save does, and on Windows at once; [First version plan](plan.md), section 6, says so.
+
 # 2026-12-19
 
 * **Update**: [First version plan](plan.md), section 6: the suite's shared updater (D67, ks-utility `v0.33.0`) replaces the app's own. Automatic checks are off until switched on, the update list on the KS Labs site is asked instead of GitHub, a pop-up shows what is new, and the signature is checked on Windows too. [Settings file](settings-file.md): `autoUpdate` is gone.

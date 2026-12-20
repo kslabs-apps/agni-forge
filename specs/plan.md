@@ -87,7 +87,7 @@ The suite's shared updater (D67; ks-utility [app-update](https://github.com/ksla
 |---|---|---|
 | Installing (macOS, in place, `FG-026`) | `common.appUpdate.installing` | saves the session and quits after `INSTALL_QUIT_AFTER`; the new version opens by itself |
 | Handed to the system: macOS from a read-only or translocated copy, … | `common.appUpdate.openedMacCloses` | saves and quits after `MAC_QUIT_AFTER`; the person drags the app |
-| Handed to the system: Windows | `common.appUpdate.openedWindows` | saves and quits after a second; the installer goes on |
+| Handed to the system: Windows | `common.appUpdate.openedWindows` | saves and quits at once; the installer goes on |
 | Refused (signature, checksum, another app, not newer) | `common.appUpdate.refused` | stays open; nothing was changed |
 | An error, or a file that cannot be fetched | the error | stays open |
 

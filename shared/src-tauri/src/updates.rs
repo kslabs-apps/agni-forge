@@ -607,13 +607,14 @@ fn vouched_checksum(offer: &Offer, sums: &str, sig: &str, keys: &[&str]) -> Opti
 }
 
 /// What the interface says once the update was handed over, and how long the app stays to say it.
-/// It then saves and quits as with Quit, so the new version can replace it.
+/// It then saves and quits as with Quit, so the new version can replace it: on Windows at once (the
+/// installer's script waits for the app to end), on macOS after the time ks-utility names.
 fn handed(how: Installation) -> (Msg, Duration) {
     use app_update::install::{INSTALL_QUIT_AFTER, MAC_QUIT_AFTER, Opened};
     match how {
         Installation::Installing => (msg!("common.appUpdate.installing", app = APP_NAME), INSTALL_QUIT_AFTER),
         Installation::Handed { how: Opened::Mac, .. } => (msg!("common.appUpdate.openedMacCloses", app = APP_NAME), MAC_QUIT_AFTER),
-        Installation::Handed { how: Opened::Windows, .. } => (msg!("common.appUpdate.openedWindows"), Duration::from_secs(1)),
+        Installation::Handed { how: Opened::Windows, .. } => (msg!("common.appUpdate.openedWindows"), Duration::ZERO),
     }
 }
 

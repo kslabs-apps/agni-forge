@@ -40,3 +40,26 @@ export async function updateThenQuit(steps: UpdateSteps): Promise<number | null>
   }
   return steps.install();
 }
+
+/** How long the quit waits for the session to be saved: a save that hangs must not keep the app open. */
+export const SAVE_LIMIT_MS = 3000;
+
+export interface QuitSteps {
+  /** Keeps this window's layout. */
+  save(): Promise<void>;
+  /** Ends the app (Rust: every window's layout, the programs, then the process). */
+  quit(): Promise<void>;
+}
+
+/**
+ * After `updateThenQuit` answered with a time: once it is over, saves and ends the app. Whatever the
+ * save does (fails, hangs), the app ends, because ks-utility's swap script waits for that and gives
+ * up after two minutes (Karya Code's CD-016). Called before anything else that could fail.
+ */
+export function quitAfterUpdate(delay: number, steps: QuitSteps): void {
+  setTimeout(() => {
+    const saved = steps.save().catch(() => {});
+    const limit = new Promise<void>((done) => setTimeout(done, SAVE_LIMIT_MS));
+    void Promise.race([saved, limit]).then(() => steps.quit());
+  }, delay);
+}

@@ -1,7 +1,7 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { updateThenQuit } from "../src/lib/updateQuit.ts";
+import { quitAfterUpdate, updateThenQuit } from "../src/lib/updateQuit.ts";
 
 interface Press {
   /** What each look at the terminals finds; "failed": the look itself fails. */
@@ -77,4 +77,59 @@ test("FG-028 the question is in both languages, and Cancel has the focus", () =>
   const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
   assert.match(read("lib/app.ts"), /ask: \(\) => this\.confirm\(\{ title: t\("update\.busyTitle"\)[^\n]*cancelFirst: true/);
   assert.match(read("components/Overlays.tsx"), /dialog\?\.cancelFirst \? cancel : ok\)\.current\?\.focus\(\)/);
+});
+
+/** What the quit did, with a clock we move: `save` and `quit` are the app's, `timers` is ours. */
+function quitting(save: () => Promise<void>) {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const did: string[] = [];
+  quitAfterUpdate(1500, {
+    save: async () => (did.push("save"), save()),
+    quit: async () => void did.push("quit"),
+  });
+  return { did };
+}
+
+// issue: FG-039 (Karya Code CD-016: the task that had to quit the app was dropped before its wait)
+test("FG-039 after Install the app saves and then really quits, once the time Rust gave is over", async () => {
+  const { did } = quitting(async () => {});
+  assert.deepEqual(did, [], "first the person reads the note");
+  mock.timers.tick(1499);
+  assert.deepEqual(did, []);
+  mock.timers.tick(1);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(did, ["save", "quit"]);
+  mock.timers.reset();
+});
+
+// issue: FG-039
+test("FG-039 a save that fails or never answers cannot keep the app open", async () => {
+  const failing = quitting(async () => Promise.reject(new Error("disk")));
+  mock.timers.tick(1500);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(failing.did, ["save", "quit"]);
+  mock.timers.reset();
+  const hanging = quitting(() => new Promise(() => {}));
+  mock.timers.tick(1500);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(hanging.did, ["save"], "it waits a little for the save");
+  mock.timers.tick(5000);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(hanging.did, ["save", "quit"]);
+  mock.timers.reset();
+});
+
+// issue: FG-039
+test("FG-039 the quit is planned before anything that can fail, and Windows quits at once", async () => {
+  const app = readFileSync(new URL("../src/lib/app.ts", import.meta.url), "utf8");
+  const install = app.slice(app.indexOf("async installUpdate()"), app.indexOf("async quit()"));
+  assert.match(install, /quitAfterUpdate\(delay, /);
+  assert.ok(install.indexOf("quitAfterUpdate(") < install.indexOf("this.updates.refresh()"), "a refresh that fails must not keep the app");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const did: string[] = [];
+  void quitAfterUpdate(0, { save: async () => void did.push("save"), quit: async () => void did.push("quit") });
+  mock.timers.tick(0);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(did, ["save", "quit"]);
+  mock.timers.reset();
 });

@@ -339,7 +339,7 @@ fn only_the_signed_checksum_of_the_offered_file_counts() {
     assert_eq!(vouched_checksum(&offer(ours, None), &signed, SIG, &SUITE_PUBLIC_KEYS), None, "another key");
 }
 
-// issue: FG-026
+// issue: FG-026, FG-039
 #[test]
 fn what_the_install_answers_is_what_the_interface_shows() {
     let shown = |how| {
@@ -350,7 +350,7 @@ fn what_the_install_answers_is_what_the_interface_shows() {
     for why in [Why::NotSigned, Why::DevBuild, Why::NotPackaged, Why::DiskImage, Why::Translocated, Why::NotWritable, Why::QuarantineRemains] {
         assert_eq!(shown(Installation::Handed { how: Opened::Mac, why }), ("common.appUpdate.openedMacCloses".into(), 6000), "{why:?}");
     }
-    assert_eq!(shown(Installation::Handed { how: Opened::Windows, why: Why::NotMac }), ("common.appUpdate.openedWindows".into(), 1000));
+    assert_eq!(shown(Installation::Handed { how: Opened::Windows, why: Why::NotMac }), ("common.appUpdate.openedWindows".into(), 0), "Windows: the app ends at once, ks-utility's script waits for it");
     for r in [Refusal::Signature, Refusal::Checksum, Refusal::WrongApp, Refusal::NotNewer, Refusal::PreviouslyFailed] {
         assert_eq!(why_not(&InstallError::Refused(r)), msg!("common.appUpdate.refused"), "{r:?}");
     }

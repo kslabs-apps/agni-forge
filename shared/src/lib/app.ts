@@ -4,7 +4,7 @@
 // the state, keyed by pane id.
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { updateThenQuit, type UpdateSteps } from "./updateQuit.ts";
+import { quitAfterUpdate, updateThenQuit, type UpdateSteps } from "./updateQuit.ts";
 import { createUpdates, modalOpen, openUpdateDialog } from "./updates.ts";
 import {
   api,
@@ -878,11 +878,12 @@ export class App {
    * quits once the update can replace the app; a refused or cancelled update leaves the app open. */
   async installUpdate(): Promise<void> {
     const delay = await updateThenQuit(this.updateSteps);
-    await this.updates.refresh();
+    // First the quit is planned: nothing below may keep the app from ending (FG-039).
+    if (delay !== null) quitAfterUpdate(delay, { save: () => this.saveSessionNow(), quit: () => api.quitApp() });
+    await this.updates.refresh().catch(() => {});
     if (delay === null) return;
     const { message } = this.updates.getState();
     if (message) this.showToast(tk(message.key, message.params));
-    setTimeout(() => void this.saveSessionNow().finally(() => api.quitApp()), delay);
   }
 
   async quit(): Promise<void> {
