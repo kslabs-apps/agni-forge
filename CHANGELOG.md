@@ -7,7 +7,8 @@ All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [
 - **Updates you control:** automatic checks are now off until you turn them on in Settings, and run at most once every 3 days. When there is a new version, a window shows what is new and you choose **Install** or **Not now**. The daily check of older versions is not carried over.
 - **Safer updates:** every update must carry the KS Labs signature, on Windows too, before it is downloaded and installed.
 - **A running command is still safe:** Install asks first when a command runs in any window, and asks again after the download if one was started meanwhile.
-- Moved `ks-utility` to `v0.33.0`.
+- **Install always ends the app (FG-039):** once an update is handed over, the app saves and closes even if saving fails or hangs, so the new version can replace it (a Mac waits for that for two minutes). On Windows it closes at once, not after a second.
+- Moved `ks-utility` to `v0.33.1`.
 
 ## [0.6.1] - 2026-12-18
 
