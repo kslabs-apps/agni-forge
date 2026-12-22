@@ -17,6 +17,11 @@ test("a workflow that a push or pull request starts asks for a Mac only when run
     if (!routine) continue;
     const mac = text.split("\n").filter((l) => /macos-/.test(l));
     for (const line of mac) {
+      if (/^\s*runs-on:/.test(line)) {
+        assert.match(line, /github\.actor == 'kumasumit'/, name);
+        assert.match(line, /github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository/, name);
+        continue;
+      }
       const [, hand, other] = /github\.event_name == 'workflow_dispatch' && '([^']*)' \|\| '([^']*)'/.exec(line) ?? assert.fail(`${name}: ${line.trim()}`);
       assert.ok(JSON.parse(hand).includes("macos-15"), name);
       assert.deepEqual(JSON.parse(other), ["windows-2025"], name);
