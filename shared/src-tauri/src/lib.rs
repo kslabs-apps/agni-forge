@@ -153,7 +153,7 @@ fn pty_spawn(handle: AppHandle, app: State<App>, #[allow(unused_mut)] mut spec: 
 
 #[tauri::command]
 fn pty_write(app: State<App>, id: u32, data: String) -> Result<(), Msg> {
-    app.ptys.write(id, data.as_bytes())
+    app.ptys.write_bytes(id, data.into_bytes())
 }
 
 #[tauri::command]
