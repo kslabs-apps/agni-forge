@@ -64,6 +64,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 
 [profile.release]
 codegen-units = 1
-lto = true
+lto = "thin"
 opt-level = 3
 strip = true

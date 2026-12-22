@@ -50,7 +50,7 @@ pub struct Exit {
 
 struct Session {
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    write_tx: std::sync::mpsc::Sender<Vec<u8>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     pid: Option<u32>,
 }
@@ -83,11 +83,26 @@ impl Ptys {
         let mut child = pair.slave.spawn_command(cmd).map_err(|e| msg!("error.spawn", program = &spec.program, detail = e))?;
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().map_err(|e| msg!("error.ptyOpen", detail = e))?;
-        let writer = pair.master.take_writer().map_err(|e| msg!("error.ptyOpen", detail = e))?;
+        let mut writer = pair.master.take_writer().map_err(|e| msg!("error.ptyOpen", detail = e))?;
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let (write_tx, write_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        std::thread::Builder::new()
+            .name(format!("pty-write-{id}"))
+            .spawn(move || {
+                while let Ok(mut bytes) = write_rx.recv() {
+                    // Coalesce queued chunks in FIFO order so large pastes cost fewer syscalls.
+                    while let Ok(more) = write_rx.try_recv() {
+                        bytes.extend_from_slice(&more);
+                    }
+                    if writer.write_all(&bytes).and_then(|()| writer.flush()).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| msg!("error.spawn", program = &spec.program, detail = e))?;
         let session = Arc::new(Session {
             master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
+            write_tx,
             killer: Mutex::new(child.clone_killer()),
             pid: child.process_id(),
         });
@@ -121,10 +136,16 @@ impl Ptys {
         self.map.lock().ok()?.get(&id).cloned()
     }
 
+    #[cfg(test)]
     pub fn write(&self, id: u32, data: &[u8]) -> Result<(), Msg> {
-        let s = self.get(id).ok_or_else(|| msg!("error.noSession"))?;
-        let mut w = s.writer.lock().map_err(|_| msg!("error.noSession"))?;
-        w.write_all(data).and_then(|()| w.flush()).map_err(|e| msg!("error.write", detail = e))
+        self.write_bytes(id, data.to_vec())
+    }
+
+    /// Enqueues input for the session's dedicated writer thread in strict FIFO order without
+    /// blocking the caller (main/IPC thread) on a full PTY/ConPTY buffer.
+    pub fn write_bytes(&self, id: u32, data: Vec<u8>) -> Result<(), Msg> {
+        let tx = self.get(id).map(|s| s.write_tx.clone()).ok_or_else(|| msg!("error.noSession"))?;
+        tx.send(data).map_err(|_| msg!("error.noSession"))
     }
 
     pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<(), Msg> {
@@ -467,6 +488,46 @@ mod tests {
             }
             s.until("idle again", &|t, busy| t.contains(&format!("done-{}", n + 70)) && !busy);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn queued_writes_preserve_fifo_order() {
+        let ptys = Arc::new(Ptys::default());
+        let home = std::env::temp_dir();
+        let ctx = Context { home: &home, integration_dir: &home, version: "0.0.0" };
+        let (tx, rx) = mpsc::channel::<Option<Vec<u8>>>();
+        let tx2 = tx.clone();
+        let id = ptys
+            .spawn(
+                &SpawnSpec { program: "/bin/cat".into(), cols: 80, rows: 24, ..Default::default() },
+                &ctx,
+                move |b| {
+                    let _ = tx.send(Some(b));
+                },
+                move |_| {
+                    let _ = tx2.send(None);
+                },
+            )
+            .expect("spawn");
+        let parts: Vec<String> = (0..64).map(|i| format!("{i:02},")).collect();
+        let expected = format!("{}\n", parts.concat());
+        for p in &parts {
+            ptys.write_bytes(id, p.as_bytes().to_vec()).expect("write_bytes");
+        }
+        ptys.write(id, b"\n").expect("write newline");
+        // Send Ctrl-D on a fresh line so `cat` exits after echoing everything.
+        ptys.write(id, b"\x04").expect("write eof");
+        let mut out = Vec::new();
+        while let Ok(Some(b)) = rx.recv_timeout(Duration::from_secs(10)) {
+            out.extend(b);
+            if String::from_utf8_lossy(&out).contains(&expected.trim_end()) {
+                break;
+            }
+        }
+        ptys.kill(id);
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains(expected.trim_end()), "missing ordered output in {text:?}");
     }
 
     #[test]
