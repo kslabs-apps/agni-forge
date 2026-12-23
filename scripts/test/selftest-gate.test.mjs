@@ -71,7 +71,7 @@ test("a release builds once, runs no self-test on GitHub and proves the released
   const [mac, windows] = wf.split("\n  mac:\n")[1].split("\n  publish:\n")[0].split("\n  windows:\n");
   for (const [name, job] of [["mac", mac], ["windows", windows]]) {
     assert.match(job, /verified: \$\{\{ steps\.verify\.outputs\.verified \}\}/, name);
-    assert.match(job, /uses: kslabs-apps\/ks-utility\/\.github\/actions\/verify-installer@release/, name);
+    assert.match(job, /uses: kslabs-apps\/ks-core\/\.github\/actions\/verify-installer@release/, name);
     assert.match(job, /check-no-selftest\.mjs shared\/dist /, name);
     assert.equal(job.split("npm run tauri build").length, 2, `${name}: one build`);
   }

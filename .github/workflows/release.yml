@@ -47,7 +47,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-check.yml@release
+    uses: kslabs-apps/ks-core/.github/workflows/tauri-app-release-check.yml@release
     with:
       version: ${{ inputs.version }}
       platform: ${{ inputs.platform || 'all' }}
@@ -62,7 +62,7 @@ jobs:
     needs: version
     permissions:
       contents: read
-    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-approve.yml@release
+    uses: kslabs-apps/ks-core/.github/workflows/tauri-app-release-approve.yml@release
     with:
       variant: ${{ needs.version.outputs.variant }}
       platform: ${{ needs.version.outputs.platform }}
@@ -100,7 +100,7 @@ jobs:
           echo "CARGO_PROFILE_RELEASE_LTO=off" >> "$GITHUB_ENV"
           echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
       - name: Cargo caches (DEV)
-        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@release
+        uses: kslabs-apps/ks-core/.github/actions/tauri-dev-cache@release
         with:
           variant: ${{ needs.version.outputs.variant }}
           workspaces: shared/src-tauri -> target
@@ -166,7 +166,7 @@ jobs:
       # specs/release-workflow.md): publish needs no second Mac.
       - name: Verify the disk image
         id: verify
-        uses: kslabs-apps/ks-utility/.github/actions/verify-installer@release
+        uses: kslabs-apps/ks-core/.github/actions/verify-installer@release
         with:
           file: release/${{ env.KSF_DMG }}
           tag: ${{ needs.version.outputs.tag }}
@@ -209,7 +209,7 @@ jobs:
           echo "CARGO_PROFILE_RELEASE_LTO=off" >> "$GITHUB_ENV"
           echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
       - name: Cargo caches (DEV)
-        uses: kslabs-apps/ks-utility/.github/actions/tauri-dev-cache@release
+        uses: kslabs-apps/ks-core/.github/actions/tauri-dev-cache@release
         with:
           variant: ${{ needs.version.outputs.variant }}
           workspaces: shared/src-tauri -> target
@@ -247,7 +247,7 @@ jobs:
           if-no-files-found: error
       - name: Verify the installer
         id: verify
-        uses: kslabs-apps/ks-utility/.github/actions/verify-installer@release
+        uses: kslabs-apps/ks-core/.github/actions/verify-installer@release
         with:
           file: release/${{ env.KSF_SETUP }}
           tag: ${{ needs.version.outputs.tag }}
@@ -265,7 +265,7 @@ jobs:
       id-token: write
       attestations: write
     secrets: inherit
-    uses: kslabs-apps/ks-utility/.github/workflows/tauri-app-release-publish.yml@release
+    uses: kslabs-apps/ks-core/.github/workflows/tauri-app-release-publish.yml@release
     with:
       tag: ${{ needs.version.outputs.tag }}
       version: ${{ needs.version.outputs.version }}
