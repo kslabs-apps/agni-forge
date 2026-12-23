@@ -17,7 +17,7 @@ import { buildCompletions } from "./completer.ts";
 import { fixSplitPathCommand, splitPathReadings } from "./spaceFix.ts";
 import { runDeleteSteps } from "./selftestDelete.ts";
 import { languageSwitch, startFresh, themeSwitch, upgradeKept, windowSize } from "./selftestUniversal.ts";
-import { rust, screenText, sleep, step, StepError, until, type Begin } from "./selftestKit.ts";
+import { rust, screenText, sleep, step, StepError, until, watchedPane, watchPane, type Begin } from "./selftestKit.ts";
 
 function box(el: Element): Rect {
   const r = el.getBoundingClientRect();
@@ -63,9 +63,6 @@ async function checkPaneLayout(what: string): Promise<void> {
   }
 }
 
-/** The pane on which a failure reports. */
-let watched = "";
-
 /** The start-up itself failed: that is the result. */
 export async function startFailed(e: unknown): Promise<void> {
   if (await rust.begin()) await rust.finish(["start", new StepError("start", e).message]);
@@ -79,9 +76,10 @@ export async function runSelfTest(): Promise<void> {
   try {
     await steps(begin);
   } catch (e) {
-    const s = app.sessions.get(watched);
+    const id = watchedPane();
+    const s = app.sessions.get(id);
     // What the pane showed, to tell a slow shell from a missing prompt report.
-    const state = s ? ` | pty=${s.ptyId} exited=${s.exited} cwd=${s.cwd} profile=${s.profile.program} ${s.profile.args.join(" ")} | screen: ${screenText(watched).replace(/\n+$/, "").slice(-400)}` : "";
+    const state = s ? ` | pty=${s.ptyId} exited=${s.exited} cwd=${s.cwd} profile=${s.profile.program} ${s.profile.args.join(" ")} | screen: ${screenText(id).replace(/\n+$/, "").slice(-400)}` : "";
     failed = [e instanceof StepError ? e.step : "start", `${e instanceof Error ? e.message : String(e)}${state}`];
   }
   // The settings and the session are written a moment after they change; after this nothing is.
@@ -94,14 +92,14 @@ async function steps(begin: Begin): Promise<void> {
   const windows = info.platform === "windows";
 
   // U4 comes first: the app was started on what 0.5.0 left behind.
-  watched = app.tab!.active;
+  watchPane(app.tab!.active);
   await step("upgrade", () => upgradeKept(begin, info.platform));
   await startFresh();
 
   const first = app.tab!;
   const pane = first.active;
   const session = () => app.sessions.get(pane)!;
-  watched = pane;
+  watchPane(pane);
 
   // 1. The first tab's shell starts and runs a command.
   const initialRenderer = await step("shell-output", async () => {
