@@ -12,6 +12,7 @@ okf_version: "0.2"
 # Policies
 
 * [Dependencies](dependencies.md) - The suite's minimum-dependency rule for this Rust and TypeScript app, and why each direct dependency is needed.
+* [Constraints](constraints.md) - Privacy, network, shell-integration, benchmark, and dependency constraints.
 
 # Specifications
 
