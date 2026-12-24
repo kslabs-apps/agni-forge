@@ -31,5 +31,6 @@ Wrap heavy Rust builds with `../scripts/quiet-build.sh` (16 GB RAM build lock):
 3. **EN/HI parity & message codes:** All UI strings live in `shared/src/locales/{en,hi}.json` or `common.*`; Rust sends `msg!` codes, never sentences. Use approved Hindi terms (`हिस्सा` for Pane, `बांटें` for Split).
 4. **Original design & minimal dependencies:** Never copy code/icons/themes from other terminals. Record every dependency licence in `docs/THIRD_PARTY.md`.
 5. **Pinned `ks-utility` tag & DEV-only self-test:** Keep `shared/package.json` and `shared/src-tauri/Cargo.toml` on the same `ks-utility` tag (auto-bumped by `ks-utility-bump.yml`). Keep `ks-selftest` strictly out of production builds (`specs/self-test.md`).
+6. **Testing & round limit (D80):** Every bug gets a small, fast test with its fix. A test round, and the whole suite, takes 20 minutes at most.
 
 Never read generated files: `node_modules/`, `dist/`, `shared/src-tauri/target/`, `shared/src-tauri/gen/`, `package-lock.json`, `Cargo.lock`.
