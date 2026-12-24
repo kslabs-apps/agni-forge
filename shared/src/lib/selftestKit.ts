@@ -72,6 +72,15 @@ export function none(problems: string[]): void {
   if (problems.length) fail(problems.slice(0, 6).join("; "));
 }
 
+/** The pane whose state and screen a failure reports. */
+let watched = "";
+export function watchPane(id: string): void {
+  watched = id;
+}
+export function watchedPane(): string {
+  return watched;
+}
+
 export function screenText(id: string): string {
   const s = app.sessions.get(id);
   if (!s) return "";

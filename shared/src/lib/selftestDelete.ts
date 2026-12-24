@@ -19,7 +19,7 @@ import { shellKindForProfile } from "./shellQuote.ts";
 import { clearLineKeys, pastedDelete, quotedDeleteCommand, sleeperCommand, splitDeleteCommand, type DeleteShell } from "./selftestCommands.ts";
 import type { Session } from "./session.ts";
 import { pieces } from "./selftestText.ts";
-import { fail, find, inside, none, rust, screenText, shellsReady, sleep, step, until, windowRect } from "./selftestKit.ts";
+import { fail, find, inside, none, rust, screenText, shellsReady, sleep, step, until, watchPane, windowRect } from "./selftestKit.ts";
 import { unbroken } from "./selftestPanes.ts";
 
 // ----- DOM helpers -----
@@ -193,6 +193,7 @@ async function openTab(profile: string, cwd: string): Promise<{ tabId: string; s
   app.newTab(profile, cwd);
   const tabId = app.state.activeTab;
   const pane = app.tab!.active;
+  watchPane(pane);
   await until("new tab shell", () => app.sessions.get(pane)?.ptyId != null);
   const s = app.sessions.get(pane)!;
   await until("new tab first prompt", () => !!s.cwd && s.atPrompt, 60000);
@@ -406,6 +407,7 @@ async function narrowPane(ctx: Ctx, profile: string, shell: DeleteShell, name: s
     for (let i = 0; i < 3; i++) await app.run("splitRight");
     await until("four panes started", () => [...app.sessions.values()].filter((x) => x.ptyId != null && x.cwd).length >= 4, 60000);
     const activeId = app.tab!.active;
+    watchPane(activeId);
     const s = app.sessions.get(activeId)!;
     await until("narrow pane prompt", () => s.atPrompt && s.isPromptReadable(), 30000);
     assertInSandbox(ctx, s, profile);
@@ -505,6 +507,7 @@ async function commandPrompt(ctx: Ctx): Promise<void> {
   app.newTab("cmd", `${ctx.root}\\cmd`);
   const tabId = app.state.activeTab;
   const pane = app.tab!.active;
+  watchPane(pane);
   try {
     await shellsReady("the Command Prompt", [pane], 30000);
     const s = app.sessions.get(pane)!;
