@@ -1,3 +1,10 @@
+---
+type: Log
+title: Log
+description: Dated log of changes to Agni Forge specifications.
+tags: [log, changelog]
+---
+
 # 2026-12-20
 
 * **Update**: [Issues](issues.md) `FG-039`: after **Install** the app ends whatever the save does, and on Windows at once; [First version plan](plan.md), section 6, says so.
