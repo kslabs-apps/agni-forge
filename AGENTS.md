@@ -26,7 +26,7 @@ Wrap heavy Rust builds with `../scripts/quiet-build.sh` (16 GB RAM build lock):
 
 ## Rules Broken Most Often
 
-1. **Author & zero AI attribution (D60):** Commit as `Kumar Sumit <coding.kumarsumit@gmail.com>` with no `Co-authored-by` or AI attribution lines.
+1. **Author & zero AI attribution (D60):** Commit with the git name that is already set, with no Co-authored-by or AI attribution lines.
 2. **Never edit the user's shell startup files:** Shell integration stays non-invasive (`shared/src-tauri/src/integration.rs`). Nothing about terminal content ever leaves the computer.
 3. **EN/HI parity & message codes:** All UI strings live in `shared/src/locales/{en,hi}.json` or `common.*`; Rust sends `msg!` codes, never sentences. Use approved Hindi terms (`हिस्सा` for Pane, `बांटें` for Split).
 4. **Original design & minimal dependencies:** Never copy code/icons/themes from other terminals. Record every dependency licence in `docs/THIRD_PARTY.md`.
