@@ -7,7 +7,7 @@ All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [
 ## [0.7.1] - 2026-12-24
 
 - **Smoother typing and pasting:** typing and large pastes no longer hold up the window.
-- Updated `ks-utility` to `v0.35.0`.
+- Updated `ks-utility` to `v0.35.0` (updater uses CDN fallback when the primary address fails and reports temporarily busy instead of failing on rate limits).
 
 ## [0.7.0] - 2026-12-20
 
