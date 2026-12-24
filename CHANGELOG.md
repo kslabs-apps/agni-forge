@@ -4,6 +4,10 @@ All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-24
+
+- **Smoother typing and pasting:** typing and large pastes no longer hold up the window.
+
 ## [0.7.0] - 2026-12-20
 
 - **Updates you control:** automatic checks are now off until you turn them on in Settings, and run at most once every 3 days. When there is a new version, a window shows what is new and you choose **Install** or **Not now**. The daily check of older versions is not carried over.
