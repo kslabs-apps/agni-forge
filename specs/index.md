@@ -12,6 +12,7 @@ okf_version: "0.2"
 # Policies
 
 * [Dependencies](dependencies.md) - The suite's minimum-dependency rule for this Rust and TypeScript app, and why each direct dependency is needed.
+* [Constraints](constraints.md) - Privacy, network, shell-integration, benchmark, and dependency constraints.
 
 # Specifications
 
@@ -26,3 +27,4 @@ okf_version: "0.2"
 
 * [Mac signing (D52)](mac-signing.md) - How the Mac builds are signed with one free self-signed certificate so privacy grants survive updates, the secrets, and the build A to build B test.
 * [Releasing](release.md) - This app's release files, checks and steps within the suite's release cycle.
+* [Log](log.md) - Dated log of changes to Agni Forge specifications.
