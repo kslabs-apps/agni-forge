@@ -148,6 +148,7 @@ pub fn folder_of(path: &Path) -> Option<String> {
 }
 
 /// Whether `path` is a regular `.command` file (case-insensitive extension).
+#[cfg(target_os = "macos")]
 pub fn is_command_file(path: &Path) -> bool {
     path.is_file() && path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("command"))
 }
@@ -155,6 +156,7 @@ pub fn is_command_file(path: &Path) -> bool {
 /// Decides what opening `path` from Finder/CLI does.
 /// A `.command` file runs only when it has no `com.apple.quarantine` attribute;
 /// a quarantined `.command` file (or any other file/folder) opens its folder only.
+#[cfg(target_os = "macos")]
 pub fn opened_request(path: &Path, is_command: bool, quarantined: bool) -> Option<Request> {
     let cwd = folder_of(path);
     if is_command && !quarantined {
@@ -239,6 +241,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn command_file_runs_only_when_not_quarantined() {
         let dir = std::env::temp_dir().join(format!("ksforge-opened-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
