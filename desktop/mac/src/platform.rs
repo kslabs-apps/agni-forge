@@ -401,6 +401,25 @@ pub fn reveal_in_file_manager(path: &std::path::Path) -> std::io::Result<()> {
     std::process::Command::new("open").arg("-R").arg(path).spawn().map(|_| ())
 }
 
+/// Whether `path` carries macOS's `com.apple.quarantine` extended attribute.
+/// Fails closed (returns `true`) on any unexpected error other than `ENOATTR`
+/// so an unverified `.command` file is never executed.
+pub fn has_quarantine(path: &std::path::Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+        return true;
+    };
+    let name = c"com.apple.quarantine";
+    let check = |opts: libc::c_int| {
+        // SAFETY: `c_path` and `name` are valid NUL-terminated C strings; a null value buffer
+        // with size 0 queries attribute presence without writing memory.
+        let rc = unsafe { libc::getxattr(c_path.as_ptr(), name.as_ptr(), std::ptr::null_mut(), 0, 0, opts) };
+        rc >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOATTR)
+    };
+    check(0) || check(libc::XATTR_NOFOLLOW)
+}
+
 /// Whether VoiceOver is running.
 pub fn screen_reader_active() -> bool {
     let ws = NSWorkspace::sharedWorkspace();
@@ -411,6 +430,24 @@ pub fn screen_reader_active() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quarantine_attribute_is_detected() {
+        let dir = std::env::temp_dir().join(format!("ksforge-qtest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("open.command");
+        std::fs::write(&file, "#!/bin/sh\necho hi\n").unwrap();
+        assert!(!has_quarantine(&file));
+        let status = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine", "0081;00000000;Safari;"])
+            .arg(&file)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(has_quarantine(&file));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn shortcuts_become_menu_accelerators() {

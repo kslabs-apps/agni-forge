@@ -20,6 +20,7 @@ import {
   type GitRefs,
   type ProjectRecipe,
   type RankedHistory,
+  type WindowRequest,
 } from "./tauri.ts";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
@@ -253,6 +254,7 @@ export class App {
   private normalBounds: { x: number; y: number; width: number; height: number } | null = null;
   private windowFlags = { maximized: false, fullscreen: false };
   private boundsTimer = 0;
+  private pendingOpenRequests: WindowRequest[] = [];
 
   constructor() {
     const platform = guessPlatform();
@@ -364,9 +366,12 @@ export class App {
       if (id === "secureKeyboardEntry") this.updateSettings({ secureKeyboardEntry: !this.state.settings.secureKeyboardEntry });
       else if (isAction(id)) void this.run(id);
     });
-    void onOpenRequest((r) => {
-      this.newTab(r.profile ?? undefined, r.cwd ?? undefined);
-      if (r.cwd) this.rememberProject(r.cwd);
+    const openSub = onOpenRequest((r) => {
+      if (!this.state.ready) {
+        this.pendingOpenRequests.push(r);
+        return;
+      }
+      this.handleOpenRequest(r);
     });
     void getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type !== "drop" || e.payload.paths.length === 0) return;
@@ -382,12 +387,15 @@ export class App {
       await this.closeWindow();
     });
 
+    await openSub.catch(() => {});
     const request = await api.windowRequest().catch(() => null);
     if (!(request?.layout && this.restore(request.layout))) {
-      this.newTab(request?.profile ?? undefined, request?.cwd ?? undefined);
+      if (request?.cmd?.length) this.openCommandTab(request.cmd, request.cwd ?? undefined);
+      else this.newTab(request?.profile ?? undefined, request?.cwd ?? undefined);
       if (request?.cwd) this.rememberProject(request.cwd);
     }
     this.set({ ready: true });
+    for (const r of this.pendingOpenRequests.splice(0)) this.handleOpenRequest(r);
     this.subscribe(() => this.scheduleSessionSave());
     const onWindowGeometry = () => {
       clearTimeout(this.boundsTimer);
@@ -554,7 +562,7 @@ export class App {
       },
       exited: (code) => {
         for (const [k, v] of this.byPty) if (v === session) this.byPty.delete(k);
-        if (code === 0) void this.closePane(id, true);
+        if (code === 0 && !session.keepOpenOnExit) void this.closePane(id, true);
         else {
           session.writeNote(t("pane.exited", { code }));
           this.bump();
@@ -617,6 +625,38 @@ export class App {
     const prevTab = this.tab;
     const session = this.makeSession(profile, cwd ?? this.currentFolder());
     const tab: Tab = { id: newId("t"), root: L.leaf(session.id), active: session.id, zoomed: null, title: "", icon: profile.icon, color: "" };
+    this.set({ tabs: [...this.state.tabs, tab], activeTab: tab.id, searching: false, autocomplete: EMPTY_AC });
+    if (prevTab) this.syncTabWebgl(prevTab.id, tab.id);
+    this.focusSoon();
+  }
+
+  private handleOpenRequest(r: WindowRequest): void {
+    if (r.cmd?.length) this.openCommandTab(r.cmd, r.cwd ?? undefined);
+    else this.newTab(r.profile ?? undefined, r.cwd ?? undefined);
+    if (r.cwd) this.rememberProject(r.cwd);
+  }
+
+  openCommandTab(cmd: string[], cwd?: string): void {
+    const [program, ...args] = cmd;
+    if (!program) return;
+    const base = this.profile();
+    const name = baseName(program);
+    const cmdProfile: Profile = {
+      id: `cmd-${newId("c")}`,
+      name,
+      program,
+      args,
+      cwd: "",
+      env: {},
+      icon: "terminal",
+      theme: base?.theme ?? "",
+      shellIntegration: false,
+      runAsAdmin: false,
+    };
+    const prevTab = this.tab;
+    const session = this.makeSession(cmdProfile, cwd ?? this.currentFolder());
+    session.keepOpenOnExit = true;
+    const tab: Tab = { id: newId("t"), root: L.leaf(session.id), active: session.id, zoomed: null, title: name, icon: "terminal", color: "" };
     this.set({ tabs: [...this.state.tabs, tab], activeTab: tab.id, searching: false, autocomplete: EMPTY_AC });
     if (prevTab) this.syncTabWebgl(prevTab.id, tab.id);
     this.focusSoon();

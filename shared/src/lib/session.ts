@@ -100,6 +100,8 @@ export class Session implements WebglOwner {
   title = "";
   ptyId: number | null = null;
   exited = false;
+  /** Keep this pane open and show the exit note even when the program exits with code 0. */
+  keepOpenOnExit = false;
   /** Private/Incognito pane: never persists executed commands to history. */
   incognito = false;
   /** The shell has printed something (until then the pane shows "Starting …"). */

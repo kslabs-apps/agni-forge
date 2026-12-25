@@ -2,7 +2,8 @@
 //! own copy of the interface. A window is opened with a request (a folder, a profile, or a
 //! layout to restore) that its interface reads once when it starts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -15,14 +16,23 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 pub struct Request {
     pub cwd: Option<String>,
     pub profile: Option<String>,
+    /// A command to run in a new tab (program, then its arguments).
+    pub cmd: Option<Vec<String>>,
     /// A saved layout (tabs, panes, folders) to rebuild.
     pub layout: Option<serde_json::Value>,
 }
 
 #[derive(Default)]
+struct WindowState {
+    requests: HashMap<String, Request>,
+    ready: HashSet<String>,
+    queued: HashMap<String, Vec<Request>>,
+}
+
+#[derive(Default)]
 pub struct Windows {
     next: AtomicU32,
-    requests: Mutex<HashMap<String, Request>>,
+    state: Mutex<WindowState>,
 }
 
 const OFFSET: f64 = 28.0;
@@ -31,8 +41,8 @@ impl Windows {
     pub fn open(&self, app: &AppHandle, request: Request) -> tauri::Result<String> {
         let label = format!("w{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let saved_bounds = request.layout.as_ref().and_then(crate::session_store::parse_window_bounds);
-        if let Ok(mut r) = self.requests.lock() {
-            r.insert(label.clone(), request);
+        if let Ok(mut st) = self.state.lock() {
+            st.requests.insert(label.clone(), request);
         }
         let mut b = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
             .title(app.config().product_name.clone().unwrap_or_else(|| "Agni Forge".into()))
@@ -71,9 +81,34 @@ impl Windows {
         Ok(label)
     }
 
-    /// The request a window was opened with; given once.
-    pub fn take(&self, label: &str) -> Request {
-        self.requests.lock().ok().and_then(|mut r| r.remove(label)).unwrap_or_default()
+    /// The request a window was opened with (given once), marking it ready for `open-request`
+    /// events and returning any requests that arrived before it finished loading.
+    pub fn take_and_mark_ready(&self, label: &str) -> (Request, Vec<Request>) {
+        let Ok(mut st) = self.state.lock() else { return (Request::default(), Vec::new()) };
+        let initial = st.requests.remove(label).unwrap_or_default();
+        st.ready.insert(label.to_string());
+        let queued = st.queued.remove(label).unwrap_or_default();
+        (initial, queued)
+    }
+
+    /// Returns `true` when `label` is ready to receive `open-request` immediately;
+    /// otherwise queues `request` to be flushed when `take_and_mark_ready` runs.
+    pub fn deliver_or_queue(&self, label: &str, request: &Request) -> bool {
+        let Ok(mut st) = self.state.lock() else { return true };
+        if st.ready.contains(label) {
+            return true;
+        }
+        st.queued.entry(label.to_string()).or_default().push(request.clone());
+        false
+    }
+
+    /// Drops state tracked for a destroyed window.
+    pub fn closed(&self, label: &str) {
+        if let Ok(mut st) = self.state.lock() {
+            st.requests.remove(label);
+            st.ready.remove(label);
+            st.queued.remove(label);
+        }
     }
 }
 
@@ -106,13 +141,39 @@ pub fn front(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     all.values().find(|w| w.is_focused().unwrap_or(false)).cloned().or_else(|| all.values().next().cloned())
 }
 
-/// Whether a command line asks for a new window (`--new-window`, the jump list's first task).
-pub fn wants_new_window(args: &[String]) -> bool {
-    args.iter().any(|a| a == "--new-window")
+/// The folder for a path from Finder or Explorer: the path itself, or a file's folder.
+pub fn folder_of(path: &Path) -> Option<String> {
+    let dir = if path.is_dir() { Some(path) } else { path.parent() };
+    dir.filter(|d| d.is_dir()).map(|d| d.to_string_lossy().into_owned())
 }
 
-/// Reads `-d <folder>` / `--dir <folder>` and `-p <profile>` / `--profile <profile>` from a
-/// command line (the program name first). None when neither is given.
+/// Whether `path` is a regular `.command` file (case-insensitive extension).
+#[cfg(target_os = "macos")]
+pub fn is_command_file(path: &Path) -> bool {
+    path.is_file() && path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("command"))
+}
+
+/// Decides what opening `path` from Finder/CLI does.
+/// A `.command` file runs only when it has no `com.apple.quarantine` attribute;
+/// a quarantined `.command` file (or any other file/folder) opens its folder only.
+#[cfg(target_os = "macos")]
+pub fn opened_request(path: &Path, is_command: bool, quarantined: bool) -> Option<Request> {
+    let cwd = folder_of(path);
+    if is_command && !quarantined {
+        return Some(Request { cwd, cmd: Some(vec![path.to_string_lossy().into_owned()]), ..Default::default() });
+    }
+    cwd.map(|c| Request { cwd: Some(c), ..Default::default() })
+}
+
+/// Whether a command line asks for a new window (`--new-window`, the jump list's first task).
+/// Stops at `--cmd` so flags belonging to the child command are ignored.
+pub fn wants_new_window(args: &[String]) -> bool {
+    args.iter().skip(1).take_while(|a| a.as_str() != "--cmd").any(|a| a == "--new-window")
+}
+
+/// Reads `-d <folder>` / `--dir <folder>`, `-p <profile>` / `--profile <profile>`, and
+/// `--cmd <program> <arguments…>` from a command line (the program name first). Everything
+/// after `--cmd` is kept as separate arguments for that program. None when nothing is given.
 pub fn request_from_args(args: &[String]) -> Option<Request> {
     let mut r = Request::default();
     let mut it = args.iter().skip(1);
@@ -120,10 +181,17 @@ pub fn request_from_args(args: &[String]) -> Option<Request> {
         match a.as_str() {
             "-d" | "--dir" => r.cwd = it.next().cloned(),
             "-p" | "--profile" => r.profile = it.next().cloned(),
+            "--cmd" => {
+                let cmd: Vec<String> = it.cloned().collect();
+                if !cmd.is_empty() {
+                    r.cmd = Some(cmd);
+                }
+                break;
+            }
             _ => {}
         }
     }
-    if r.cwd.is_none() && r.profile.is_none() && !wants_new_window(args) { None } else { Some(r) }
+    if r.cwd.is_none() && r.profile.is_none() && r.cmd.is_none() && !wants_new_window(args) { None } else { Some(r) }
 }
 
 
@@ -146,5 +214,54 @@ mod tests {
         assert_eq!(request_from_args(&v(&["ks-forge", "-d"])), None);
         assert_eq!(request_from_args(&v(&["ks-forge.exe", "--new-window"])), Some(Request::default()));
         assert!(wants_new_window(&v(&["ks-forge.exe", "--new-window"])));
+    }
+
+    #[test]
+    fn cmd_keeps_trailing_args_separate_with_spaces_and_hindi_folder() {
+        let args = v(&[
+            "ks-forge.exe",
+            "--dir",
+            "C:\\Users\\me\\मेरा project",
+            "--cmd",
+            "karya",
+            "--session",
+            "my session",
+            "--new-window",
+            "-d",
+            "child-arg",
+        ]);
+        let r = request_from_args(&args).unwrap();
+        assert_eq!(r.cwd.as_deref(), Some("C:\\Users\\me\\मेरा project"));
+        assert_eq!(
+            r.cmd,
+            Some(v(&["karya", "--session", "my session", "--new-window", "-d", "child-arg"]))
+        );
+        assert!(!wants_new_window(&args), "--new-window after --cmd belongs to the child command");
+        assert_eq!(request_from_args(&v(&["ks-forge.exe", "--cmd"])), None);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn command_file_runs_only_when_not_quarantined() {
+        let dir = std::env::temp_dir().join(format!("ksforge-opened-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("open.command");
+        std::fs::write(&script, "#!/bin/sh\necho ok\n").unwrap();
+
+        assert!(is_command_file(&script));
+        let clean = opened_request(&script, true, false).unwrap();
+        assert_eq!(clean.cwd.as_deref(), Some(dir.to_string_lossy().as_ref()));
+        assert_eq!(clean.cmd, Some(vec![script.to_string_lossy().into_owned()]));
+
+        let quarantined = opened_request(&script, true, true).unwrap();
+        assert_eq!(quarantined.cwd.as_deref(), Some(dir.to_string_lossy().as_ref()));
+        assert_eq!(quarantined.cmd, None, "quarantined .command must open folder only");
+
+        let folder = opened_request(&dir, false, false).unwrap();
+        assert_eq!(folder.cwd.as_deref(), Some(dir.to_string_lossy().as_ref()));
+        assert_eq!(folder.cmd, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
