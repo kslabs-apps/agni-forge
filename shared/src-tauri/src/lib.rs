@@ -61,7 +61,7 @@ mod platform {
 }
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use ks_utility::app_update::confirm;
@@ -561,20 +561,28 @@ fn startup_confirmed() {
     selftest::startup_was_confirmed();
 }
 
+/// Requests received before `setup()` calls `app.manage(App)` (for example macOS `odoc`
+/// AppleEvents delivered via `RunEvent::Opened` during cold launch).
+static PENDING_OPEN: Mutex<Vec<(wins::Request, bool)>> = Mutex::new(Vec::new());
+
 /// Opens a tab for `request` in the window in front, or a new window when asked or when
 /// there is none (Dock menu, Finder, a second launch on Windows).
 fn open_request(app: &AppHandle, mut request: wins::Request, new_window: bool) {
     // A file's path (Explorer, Finder) opens its folder; a path that is not there, home.
     request.cwd = request.cwd.as_deref().and_then(|c| wins::folder_of(std::path::Path::new(c)));
+    let Some(state) = app.try_state::<App>() else {
+        PENDING_OPEN.lock().unwrap_or_else(|e| e.into_inner()).push((request, new_window));
+        return;
+    };
     if !new_window && let Some(w) = wins::front(app) {
-        if app.state::<App>().windows.deliver_or_queue(w.label(), &request) {
+        if state.windows.deliver_or_queue(w.label(), &request) {
             let _ = w.emit_to(w.label(), "open-request", &request);
         }
         let _ = w.unminimize();
         let _ = w.set_focus();
         return;
     }
-    if let Err(e) = app.state::<App>().windows.open(app, request) {
+    if let Err(e) = state.windows.open(app, request) {
         eprintln!("could not open a window: {e}");
     }
 }
@@ -794,6 +802,10 @@ pub fn run() {
                 });
             }
             open_first_windows(&handle, restore);
+            let pending = std::mem::take(&mut *PENDING_OPEN.lock().unwrap_or_else(|e| e.into_inner()));
+            for (req, new_window) in pending {
+                open_request(&handle, req, new_window);
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
