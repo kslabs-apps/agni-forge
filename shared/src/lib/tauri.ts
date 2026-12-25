@@ -23,6 +23,7 @@ export interface AppInfo {
 export interface WindowRequest {
   cwd: string | null;
   profile: string | null;
+  cmd: string[] | null;
   layout: unknown;
 }
 

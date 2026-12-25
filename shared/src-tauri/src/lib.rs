@@ -185,14 +185,19 @@ fn pty_echo_enabled(app: State<App>, id: u32) -> bool {
 
 #[tauri::command]
 fn window_request(window: tauri::WebviewWindow, app: State<App>) -> wins::Request {
-    app.windows.take(window.label())
+    let label = window.label();
+    let (request, queued) = app.windows.take_and_mark_ready(label);
+    for r in queued {
+        let _ = window.emit_to(label, "open-request", &r);
+    }
+    request
 }
 
 /// Async on purpose: a synchronous command runs on the main thread, and creating a window
 /// there deadlocks on Windows (Tauri's documented limit).
 #[tauri::command]
 async fn window_new(handle: AppHandle, app: State<'_, App>, cwd: Option<String>, profile: Option<String>) -> Result<String, Msg> {
-    app.windows.open(&handle, wins::Request { cwd, profile, layout: None }).map_err(|e| msg!("error.window", detail = e))
+    app.windows.open(&handle, wins::Request { cwd, profile, cmd: None, layout: None }).map_err(|e| msg!("error.window", detail = e))
 }
 
 #[tauri::command]
@@ -560,9 +565,11 @@ fn startup_confirmed() {
 /// there is none (Dock menu, Finder, a second launch on Windows).
 fn open_request(app: &AppHandle, mut request: wins::Request, new_window: bool) {
     // A file's path (Explorer, Finder) opens its folder; a path that is not there, home.
-    request.cwd = request.cwd.as_deref().and_then(|c| folder_of(std::path::Path::new(c)));
+    request.cwd = request.cwd.as_deref().and_then(|c| wins::folder_of(std::path::Path::new(c)));
     if !new_window && let Some(w) = wins::front(app) {
-        let _ = w.emit_to(w.label(), "open-request", &request);
+        if app.state::<App>().windows.deliver_or_queue(w.label(), &request) {
+            let _ = w.emit_to(w.label(), "open-request", &request);
+        }
         let _ = w.unminimize();
         let _ = w.set_focus();
         return;
@@ -570,12 +577,6 @@ fn open_request(app: &AppHandle, mut request: wins::Request, new_window: bool) {
     if let Err(e) = app.state::<App>().windows.open(app, request) {
         eprintln!("could not open a window: {e}");
     }
-}
-
-/// The folder for a path from Finder or Explorer: the path itself, or a file's folder.
-fn folder_of(path: &std::path::Path) -> Option<String> {
-    let dir = if path.is_dir() { Some(path) } else { path.parent() };
-    dir.filter(|d| d.is_dir()).map(|d| d.to_string_lossy().into_owned())
 }
 
 /// The menu bar's labels (the interface's language) and the user's shortcuts (macOS).
@@ -658,7 +659,16 @@ fn open_first_windows(handle: &AppHandle, restore: bool) {
     let app = handle.state::<App>();
     let args: Vec<String> = std::env::args().collect();
     let mut requests = Vec::new();
-    if let Some(r) = wins::request_from_args(&args) {
+    #[cfg(target_os = "macos")]
+    let first = wins::request_from_args(&args).or_else(|| {
+        let p = std::path::Path::new(args.get(1)?);
+        wins::is_command_file(p)
+            .then(|| wins::opened_request(p, true, platform::has_quarantine(p)))
+            .flatten()
+    });
+    #[cfg(not(target_os = "macos"))]
+    let first = wins::request_from_args(&args);
+    if let Some(r) = first {
         requests.push(r);
     } else if restore {
         requests.extend(app.session.load().into_iter().map(|layout| wins::Request { layout: Some(layout), ..Default::default() }));
@@ -769,7 +779,7 @@ pub fn run() {
                     platform::Request::NewWindow => open_request(&dock_handle, wins::Request::default(), true),
                     platform::Request::NewTab { profile } => open_request(&dock_handle, wins::Request { profile, ..Default::default() }, false),
                     platform::Request::Folder { path, new_window } => {
-                        if let Some(cwd) = folder_of(std::path::Path::new(&path)) {
+                        if let Some(cwd) = wins::folder_of(std::path::Path::new(&path)) {
                             open_request(&dock_handle, wins::Request { cwd: Some(cwd), ..Default::default() }, new_window);
                         }
                     }
@@ -800,7 +810,9 @@ pub fn run() {
             tauri::WindowEvent::Destroyed => {
                 let app = window.app_handle();
                 let last = app.webview_windows().is_empty();
-                app.state::<App>().session.closed(window.label(), last);
+                let state = app.state::<App>();
+                state.windows.closed(window.label());
+                state.session.closed(window.label(), last);
             }
             _ => {}
         })
@@ -908,14 +920,16 @@ pub fn run() {
     }
     app.run(|app, event| match event {
         tauri::RunEvent::Exit => app.state::<App>().ptys.kill_all(),
-        // Folders opened with Agni Forge in Finder, or dropped on its Dock icon.
+        // Folders or `.command` files opened with Agni Forge in Finder, or dropped on its Dock icon.
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Opened { urls } => {
             for url in urls {
-                if let Ok(path) = url.to_file_path()
-                    && let Some(cwd) = folder_of(&path)
-                {
-                    open_request(app, wins::Request { cwd: Some(cwd), ..Default::default() }, false);
+                if let Ok(path) = url.to_file_path() {
+                    let is_cmd = wins::is_command_file(&path);
+                    let quarantined = is_cmd && platform::has_quarantine(&path);
+                    if let Some(req) = wins::opened_request(&path, is_cmd, quarantined) {
+                        open_request(app, req, false);
+                    }
                 }
             }
         }
