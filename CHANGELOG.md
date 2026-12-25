@@ -4,10 +4,11 @@ All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [
 
 ## [Unreleased]
 
-## [0.7.1] - 2026-12-24
+## [0.8.0] - 2026-12-25
 
+- **Run a command in a new tab:** open a command directly in a new tab via `--cmd <program> <arguments…>` (Windows) or a `.command` file (macOS). Arguments stay separate, quarantined `.command` files open their folder instead of running, and the tab stays open to show the exit status.
 - **Smoother typing and pasting:** typing and large pastes no longer hold up the window.
-- Updated `ks-utility` to `v0.35.0` (updater uses CDN fallback when the primary address fails and reports temporarily busy instead of failing on rate limits).
+- Updated `ks-utility` to `v0.36.0` (includes `v0.35.0` updater CDN fallback when the primary address fails and temporarily-busy status instead of failing on rate limits).
 
 ## [0.7.0] - 2026-12-20
 
