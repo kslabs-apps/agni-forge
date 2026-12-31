@@ -27,17 +27,14 @@ tauri = { version = "2", features = ["macos-private-api"] }
 # First-party shared utilities (KS-Suite), pinned to one commit, the same as in package.json; see
 # CLAUDE.md. `signed-update` checks a release's Ed25519 signature before a Mac update replaces the
 # app (specs/dependencies.md). Never `ks-selftest` here: see [features].
-ks-utility = { git = "https://github.com/kslabs-apps/ks-utility", tag = "v0.36.0", features = ["signed-update"] }
+ks-utility = { git = "https://github.com/kslabs-apps/ks-core", tag = "v0.41.2", features = ["signed-update", "curl-transport"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # PTY on macOS, ConPTY on Windows, behind one API (specs/dependencies.md).
 portable-pty = "0.9"
 # The system clipboard for the shortcuts that are not the system's own (specs/dependencies.md).
 arboard = { version = "3", default-features = false }
-# The app-update request and download: HTTP/1.1, rustls, no decompression (specs/dependencies.md).
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
-tokio = { version = "1", features = ["fs", "io-util", "rt", "macros"] }
-futures-util = { version = "0.3", default-features = false }
+tokio = { version = "1", features = ["rt", "macros", "time"] }
 # "Command finished" notifications (plan-per-platform, decision 3).
 tauri-plugin-notification = "2"
 # OS filesystem watching (FSEvents / ReadDirectoryChangesW) for settings, workflows and the folder tree (D2, specs/dependencies.md).
