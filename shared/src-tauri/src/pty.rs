@@ -521,7 +521,7 @@ mod tests {
         let mut out = Vec::new();
         while let Ok(Some(b)) = rx.recv_timeout(Duration::from_secs(10)) {
             out.extend(b);
-            if String::from_utf8_lossy(&out).contains(&expected.trim_end()) {
+            if String::from_utf8_lossy(&out).contains(expected.trim_end()) {
                 break;
             }
         }

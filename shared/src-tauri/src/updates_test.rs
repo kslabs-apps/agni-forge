@@ -2,9 +2,10 @@
 // `*_test.rs`). Bundles, disk images, the "release" and the signing key are made in a temporary
 // folder; no installed app, no real release and no real key is touched, and no window opens.
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
 
-use ks_utility::app_update::install::{Opened, Refusal, Why};
+use ks_utility::app_update::engine::{DownloadResult, NetError, Page};
+use ks_utility::app_update::install::{Installation, Opened, Refusal, Why};
+use ks_utility::app_update::manifest::MANIFEST_URL;
 use ks_utility::app_update::signature::SUITE_PUBLIC_KEYS;
 
 const DAY: u64 = 24 * 60 * 60;
@@ -14,19 +15,22 @@ const MAC: Platform = Platform::MacosArm64;
 /// its release, by name. A test without either panics at a request too many.
 #[derive(Default)]
 struct Fake {
-    answers: Mutex<VecDeque<Result<Fetched, String>>>,
+    answers: Mutex<VecDeque<Result<Page, NetError>>>,
     files: Mutex<HashMap<String, Vec<u8>>>,
     asked: Mutex<Vec<(String, Option<String>)>>,
 }
 
 impl Fake {
-    fn file(&self, url: &str) -> Result<Vec<u8>, String> {
+    fn file(&self, url: &str) -> Result<Vec<u8>, NetError> {
         let files = self.files.lock().unwrap();
         assert!(!files.is_empty(), "a request too many: {url}");
-        files.get(url.rsplit('/').next().unwrap()).cloned().ok_or_else(|| "HTTP 404".into())
+        files
+            .get(url.rsplit('/').next().unwrap())
+            .cloned()
+            .ok_or_else(|| NetError::Http { status: 404, retry_after: None, detail: String::new() })
     }
 
-    fn answer(&self, a: Result<Fetched, String>) {
+    fn answer(&self, a: Result<Page, NetError>) {
         self.answers.lock().unwrap().push_back(a);
     }
 
@@ -35,18 +39,39 @@ impl Fake {
     }
 }
 
-impl Net for Arc<Fake> {
-    async fn get(&self, url: &str, _max: usize, etag: Option<&str>) -> Result<Fetched, String> {
-        self.asked.lock().unwrap().push((url.to_owned(), etag.map(str::to_owned)));
+impl UpdateNet for Fake {
+    fn page(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        _max: usize,
+        _progress: &Progress,
+    ) -> Result<Page, NetError> {
+        let etag = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("if-none-match")).map(|(_, v)| (*v).to_owned());
+        self.asked.lock().unwrap().push((url.to_owned(), etag));
         let next = self.answers.lock().unwrap().pop_front();
-        next.unwrap_or_else(|| Ok(Fetched::Text { body: String::from_utf8(self.file(url)?).unwrap(), etag: None }))
+        next.unwrap_or_else(|| Ok(Page::ok(self.file(url)?)))
     }
 
-    async fn save(&self, url: &str, file: &Path, progress: impl Fn(u8) + Send + Sync) -> Result<(), String> {
+    fn download(
+        &self,
+        url: &str,
+        part: &Path,
+        resume_from: u64,
+        _max: u64,
+        progress: &Progress,
+    ) -> Result<DownloadResult, NetError> {
         self.asked.lock().unwrap().push((url.to_owned(), None));
-        std::fs::write(file, self.file(url)?).unwrap();
-        progress(100);
-        Ok(())
+        let data = self.file(url)?;
+        if resume_from > 0 && (resume_from as usize) <= data.len() {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(part).unwrap();
+            f.write_all(&data[resume_from as usize..]).unwrap();
+        } else {
+            std::fs::write(part, &data).unwrap();
+        }
+        progress.set_percent(100);
+        Ok(DownloadResult { bytes: data.len() as u64, resumed: resume_from > 0, restarted: false })
     }
 }
 
@@ -71,16 +96,21 @@ impl Drop for Folder {
     }
 }
 
-fn updater_at(version: &str, dev: bool, folder: &Folder, net: &Arc<Fake>) -> Updater<Arc<Fake>> {
-    Updater::with(version.into(), dev, Some(MAC), &folder.0, net.clone(), Box::new(|_| {}))
+fn updater_at(version: &str, dev: bool, folder: &Folder, net: &Arc<Fake>) -> Updater<Fake> {
+    Updater::with(version.into(), dev, Some(MAC), &folder.0, Arc::clone(net), Box::new(|_| {}))
 }
 
-fn updater(folder: &Folder, net: &Arc<Fake>) -> Updater<Arc<Fake>> {
+fn updater(folder: &Folder, net: &Arc<Fake>) -> Updater<Fake> {
     updater_at("0.6.1", false, folder, net)
 }
 
-fn text(body: String) -> Result<Fetched, String> {
-    Ok(Fetched::Text { body, etag: Some("\"one\"".into()) })
+fn text(body: String) -> Result<Page, NetError> {
+    Ok(Page { status: 200, body: body.into_bytes(), etag: Some("\"one\"".into()), retry_after: None, unchanged: false })
+}
+
+fn own_entry(body: &str) -> Option<Value> {
+    let root: Value = serde_json::from_str(body).ok()?;
+    Some(json!({ "schema": root.get("schema")?, "apps": { APP: root.get("apps")?.get(APP)? } }))
 }
 
 fn manifest_with(version: &str, tag: &str, asset: &str, sha256: &str) -> String {
@@ -96,22 +126,11 @@ fn manifest_of(version: &str) -> String {
     manifest_with(version, &format!("v{version}"), &format!("ks-forge-v{version}-macos-arm64.dmg"), &"a".repeat(64))
 }
 
-fn release(tag: &str, files: &[&str]) -> Value {
-    let assets: Vec<Value> = files
-        .iter()
-        .map(|n| {
-            json!({ "name": n, "size": 9, "digest": format!("sha256:{}", "b".repeat(64)),
-                "browser_download_url": format!("https://github.com/{REPO}/releases/download/{tag}/{n}") })
-        })
-        .collect();
-    json!({ "tag_name": tag, "draft": false, "prerelease": false, "assets": assets })
-}
-
-fn run<F: Future>(f: F) -> F::Output {
+fn run<F: std::future::Future>(f: F) -> F::Output {
     tauri::async_runtime::block_on(f)
 }
 
-fn message(u: &Updater<Arc<Fake>>) -> (String, bool) {
+fn message(u: &Updater<Fake>) -> (String, bool) {
     let m = u.view().message.expect("a message");
     (m.key, m.failure)
 }
@@ -174,9 +193,9 @@ fn a_failed_automatic_check_is_quiet_saves_the_attempt_and_asks_nobody_else() {
     let (folder, net) = (Folder::new("failed"), Arc::<Fake>::default());
     let u = updater(&folder, &net);
     u.set_automatic(true);
-    net.answer(Err("offline".into()));
+    net.answer(Err(NetError::Io("offline".into())));
     assert!(!run(u.opened()));
-    assert_eq!(net.urls(), [MANIFEST_URL], "GitHub is asked only for a person who pressed the button");
+    assert_eq!(net.urls(), [MANIFEST_URL], "fallback is asked only for a person who pressed the button");
     let saved = u.saved();
     assert!(saved.last_attempt.is_some() && saved.last_success.is_none());
     assert_eq!((u.view().status, u.view().message), (Status::Idle, None));
@@ -191,16 +210,18 @@ fn an_unchanged_manifest_still_offers_the_update_that_was_put_off() {
     net.answer(text(manifest_of("0.7.0")));
     assert_eq!(run(u.check_now()).status, Status::Available);
     u.not_now();
-    net.answer(Ok(Fetched::NotModified));
+    net.answer(Ok(Page::not_modified(Some("\"one\"".into()))));
     assert_eq!(run(u.check_now()).status, Status::Available);
     let asked = net.asked.lock().unwrap().clone();
     assert_eq!((asked[0].1.as_deref(), asked[1].1.as_deref()), (None, Some("\"one\"")));
-    // The same answer, read by the version it offers, means up to date.
-    net.answer(Ok(Fetched::NotModified));
+    // After upgrading to the offered version, `engine::check` drops the stale ETag and reads a
+    // fresh manifest as up to date.
+    net.answer(text(manifest_of("0.7.0")));
     let newer = updater_at("0.7.0", false, &folder, &net);
     assert_eq!(newer.view().update, None);
     let seen = run(newer.check_now());
     assert_eq!((seen.status, seen.update), (Status::UpToDate, None));
+    assert_eq!(net.asked.lock().unwrap()[2].1, None);
 }
 
 #[test]
@@ -208,7 +229,7 @@ fn a_press_ignores_the_timers_and_falls_back_to_cdn_once_without_etag() {
     let (folder, net) = (Folder::new("manual"), Arc::<Fake>::default());
     folder.write(&Saved { last_success: Some(now_secs()), last_attempt: Some(now_secs()), etag: Some("\"old\"".into()), entry: Some(json!({})), ..Saved::default() });
     let u = updater(&folder, &net);
-    net.answer(Err("HTTP 503".into()));
+    net.answer(Err(NetError::Http { status: 503, retry_after: None, detail: String::new() }));
     net.answer(text(manifest_of("0.7.1")));
     let seen = run(u.check_now());
     assert_eq!((seen.status, seen.update.unwrap().version.as_str()), (Status::Available, "0.7.1"));
@@ -216,14 +237,14 @@ fn a_press_ignores_the_timers_and_falls_back_to_cdn_once_without_etag() {
     assert_eq!(net.asked.lock().unwrap()[1].1, None, "never send primary ETag to fallback");
     assert_eq!(u.saved().etag, None, "never save fallback ETag");
     assert_eq!(u.notes_url(), Some(format!("https://github.com/{REPO}/releases/tag/v0.7.1")));
-    net.answer(Err("offline".into()));
-    net.answer(Err("offline".into()));
+    net.answer(Err(NetError::Io("offline".into())));
+    net.answer(Err(NetError::Io("offline".into())));
     let seen = run(u.check_now());
     assert_eq!(seen.status, Status::CouldNotCheck);
     assert!(seen.update.is_some(), "the update found before stays in Settings");
     assert_eq!(net.urls().len(), 4, "never more than two requests for one press");
-    net.answer(Err("HTTP 429".into()));
-    net.answer(Err("HTTP 403".into()));
+    net.answer(Err(NetError::Http { status: 429, retry_after: None, detail: String::new() }));
+    net.answer(Err(NetError::Http { status: 403, retry_after: None, detail: String::new() }));
     let seen = run(u.check_now());
     assert_eq!(seen.status, Status::Busy);
     assert_eq!(serde_json::to_value(seen.status).unwrap(), json!("busy"));
@@ -236,7 +257,7 @@ fn entries_that_are_not_ours_or_not_newer_are_never_offered() {
     let dmg = "ks-forge-v0.7.0-macos-arm64.dmg";
     for (tag, asset) in [("v0.7.0/../x", dmg), ("v0.8.0", dmg), ("v0.7.0", "../a.dmg"), ("v0.7.0", "a%2f.dmg"), ("v0.7.0", "a?.dmg")] {
         net.answer(text(manifest_with("0.7.0", tag, asset, &"a".repeat(64))));
-        net.answer(Err("offline".into()));
+        net.answer(Err(NetError::Io("offline".into())));
         assert_eq!(run(u.check_now()).status, Status::CouldNotCheck, "{tag} {asset}");
         assert_eq!(u.saved().entry, None);
     }
@@ -293,7 +314,7 @@ fn a_release_that_is_not_signed_by_us_is_refused_before_the_download() {
     assert_eq!(net.urls(), [format!("{base}SHA256SUMS"), format!("{base}SHA256SUMS.sig")], "addresses the app builds itself, and no installer");
     assert_eq!(message(&u), ("common.appUpdate.refused".into(), true));
     // A list that cannot be fetched is a failed download, never an unchecked install.
-    net.answer(Err("HTTP 404".into()));
+    net.answer(Err(NetError::Http { status: 404, retry_after: None, detail: String::new() }));
     assert!(!run(u.download()));
     assert_eq!(message(&u), ("common.appUpdate.downloadFailed".into(), true));
     assert!(u.view().progress.is_none() && u.view().update.is_some(), "it can be tried again");
@@ -308,15 +329,18 @@ fn only_a_download_can_be_installed_and_a_changed_file_is_never_opened() {
     assert_eq!(run(u.install()), None, "nothing downloaded");
     assert_eq!(u.view().message, None);
     let installer = folder.0.join("ks-forge-v0.7.0.txt");
-    let files = Files { installer: installer.clone(), sha256: "a".repeat(64), sums: String::new(), signature: String::new() };
+    let ready = Ready {
+        verified: Verified { file: installer.clone(), sums: Vec::new(), signature: String::new() },
+        expected_sha: "a".repeat(64),
+    };
     // Changed after the download was checked, while the question stood open.
     std::fs::write(&installer, b"other").unwrap();
-    u.keep(Some(files.clone()));
+    u.keep(Some(ready.clone()));
     assert_eq!(run(u.install()), None);
     assert_eq!(message(&u), ("common.appUpdate.damaged".into(), true));
     assert!(u.keep(None).is_none(), "taken once");
     // The person keeps the app open: the download is given up.
-    u.keep(Some(files));
+    u.keep(Some(ready));
     u.keep_open();
     assert_eq!(message(&u), ("update.notInstalled".into(), true));
     assert_eq!(run(u.install()), None);
@@ -329,6 +353,13 @@ fn only_the_signed_checksum_of_the_offered_file_counts() {
     const KEY: &str = "MCowBQYDK2VwAyEALD0hsMrYsmZD8d0wpiFzNCFuv8BlVozr3RPnNQP7QC4=";
     const SIG: &str = "/xe+LaYPr6pkZekh/Rsfs4M/84pNlAFguwHCigM7befRl4Lyh6iNLNbrEwS18eTbJjDgjRsZN4AYnsxcNa1fCw==";
     const SUM: &str = "6105d6cc76af400325e94d588ce511be5bfdbb73b437dc51eca43917d7a43e3d";
+    let vouched = |offer: &Offer, sums: &str, sig: &str, keys: &[&str]| -> Option<String> {
+        if signature::check(sums.as_bytes(), sig, keys) != signature::Check::Valid {
+            return None;
+        }
+        signature::checksum(sums.as_bytes(), &offer.asset)
+            .filter(|c| offer.sha256.as_ref().is_none_or(|s| s == c))
+    };
     let signed = format!("{SUM}  player-v1.1.0-macos-arm64.dmg\n");
     let offer = |asset: &str, sha256: Option<&str>| Offer {
         version: "1.1.0".into(),
@@ -338,19 +369,19 @@ fn only_the_signed_checksum_of_the_offered_file_counts() {
         summary: vec![],
     };
     let ours = "player-v1.1.0-macos-arm64.dmg";
-    assert_eq!(vouched_checksum(&offer(ours, None), &signed, SIG, &[KEY]).as_deref(), Some(SUM));
-    assert_eq!(vouched_checksum(&offer(ours, Some(SUM)), &signed, SIG, &[KEY]).as_deref(), Some(SUM));
-    assert_eq!(vouched_checksum(&offer(ours, Some(&"a".repeat(64))), &signed, SIG, &[KEY]), None, "the manifest named another file");
-    assert_eq!(vouched_checksum(&offer("other.dmg", None), &signed, SIG, &[KEY]), None, "not in the list");
-    assert_eq!(vouched_checksum(&offer(ours, None), &signed.replace("6105", "6106"), SIG, &[KEY]), None, "changed after signing");
-    assert_eq!(vouched_checksum(&offer(ours, None), &signed, SIG, &SUITE_PUBLIC_KEYS), None, "another key");
+    assert_eq!(vouched(&offer(ours, None), &signed, SIG, &[KEY]).as_deref(), Some(SUM));
+    assert_eq!(vouched(&offer(ours, Some(SUM)), &signed, SIG, &[KEY]).as_deref(), Some(SUM));
+    assert_eq!(vouched(&offer(ours, Some(&"a".repeat(64))), &signed, SIG, &[KEY]), None, "the manifest named another file");
+    assert_eq!(vouched(&offer("other.dmg", None), &signed, SIG, &[KEY]), None, "not in the list");
+    assert_eq!(vouched(&offer(ours, None), &signed.replace("6105", "6106"), SIG, &[KEY]), None, "changed after signing");
+    assert_eq!(vouched(&offer(ours, None), &signed, SIG, &SUITE_PUBLIC_KEYS), None, "another key");
 }
 
 // issue: FG-026, FG-039
 #[test]
 fn what_the_install_answers_is_what_the_interface_shows() {
     let shown = |how| {
-        let (m, after) = handed(how);
+        let (m, after) = handed_msg(engine::handed_from(how));
         (Note::new(&m, false).key, after.as_millis())
     };
     assert_eq!(shown(Installation::Installing), ("common.appUpdate.installing".into(), 1500));
@@ -371,7 +402,7 @@ fn the_view_has_the_names_the_interface_reads() {
     let seen = updater(&folder, &net).show(|v| {
         v.status = Status::CouldNotCheck;
         v.update = Some(News { version: "1.0.0".into(), summary: vec!["A".into()] });
-        v.progress = Some(percent(50, Some(200)));
+        v.progress = Some(25);
         v.message = Some(Note::new(&msg!("common.appUpdate.downloadFailed", detail = "x"), true));
     });
     assert_eq!(
@@ -379,7 +410,6 @@ fn the_view_has_the_names_the_interface_reads() {
         json!({ "version": "0.6.1", "automatic": false, "status": "couldNotCheck", "update": { "version": "1.0.0", "summary": ["A"] },
             "progress": 25, "message": { "key": "common.appUpdate.downloadFailed", "params": { "detail": "x" }, "failure": true }, "rolledBack": null })
     );
-    assert_eq!((percent(5, None), percent(9, Some(0)), percent(300, Some(200))), (0, 0, 100));
 }
 
 // issue: FG-026
@@ -392,22 +422,7 @@ fn the_update_must_carry_this_apps_identifier() {
     assert_eq!(id(true), format!("{BUNDLE_ID}.dev"));
 }
 
-#[test]
-fn each_platform_takes_its_own_newest_release_from_githubs_list() {
-    let list = json!([
-        release("windows-v0.4.0", &["ks-forge-v0.4.0-windows-x64-setup.exe"]),
-        release("mac-v0.3.0", &["ks-forge-v0.3.0-macos-arm64.dmg"]),
-        release("v0.2.0", &["ks-forge-v0.2.0-macos-arm64.dmg", "ks-forge-v0.2.0-windows-x64-setup.exe"])
-    ])
-    .to_string();
-    let found = |p, key: &str| entry_from_releases(&list, &repo(), p).unwrap()["apps"][APP][PART][key].clone();
-    let mac = found(MAC, "macos");
-    assert_eq!((mac["tag"].as_str(), mac["asset"].as_str()), (Some("mac-v0.3.0"), Some("ks-forge-v0.3.0-macos-arm64.dmg")));
-    let win = found(Platform::WindowsX64, "windows");
-    assert_eq!((win["tag"].as_str(), win["asset"].as_str()), (Some("windows-v0.4.0"), Some("ks-forge-v0.4.0-windows-x64-setup.exe")));
-}
-
-/// The real requests, to a server on this computer.
+/// The real requests through `CurlTransport::for_loopback_http()`, to a server on this computer.
 #[test]
 fn texts_and_files_come_over_http_whole_or_not_at_all() {
     use std::io::{Read, Write};
@@ -430,18 +445,22 @@ fn texts_and_files_come_over_http_whole_or_not_at_all() {
             let _ = write!(c, "HTTP/1.1 {answer}");
         }
     });
-    let get = |path: &str, max, etag| run(Web.get(&format!("{base}{path}"), max, etag));
-    assert_eq!(get("/same", 5, None), Ok(Fetched::Text { body: "hello".into(), etag: Some("\"one\"".into()) }));
-    assert_eq!(get("/same", 5, Some("\"one\"")), Ok(Fetched::NotModified));
-    assert_eq!(get("/same", 4, None), Err("response too large".into()));
-    assert_eq!(get("/none", 5, None), Err("HTTP 404".into()));
+    let transport = CurlTransport::for_loopback_http();
+    let progress = Progress::new();
+    let same = transport.page(&format!("{base}/same"), &[], 5, &progress).unwrap();
+    assert_eq!(same.status, 200);
+    assert_eq!(same.body, b"hello");
+    assert_eq!(same.etag.as_deref(), Some("\"one\""));
+    let unchanged = transport.page(&format!("{base}/same"), &[("If-None-Match", "\"one\"")], 5, &progress).unwrap();
+    assert!(unchanged.unchanged);
+    assert_eq!(unchanged.status, 304);
+    assert!(transport.page(&format!("{base}/same"), &[], 4, &progress).is_err());
+    assert!(matches!(transport.page(&format!("{base}/none"), &[], 5, &progress), Err(NetError::Http { status: 404, .. })));
     let folder = Folder::new("http");
     let file = folder.0.join("a.dmg");
-    let seen = Mutex::new(0);
-    let save = |path: &str| run(Web.save(&format!("{base}{path}"), &file, |p| *seen.lock().unwrap() = p));
-    assert_eq!(save("/file"), Ok(()));
-    assert_eq!((std::fs::read(&file).unwrap().as_slice(), *seen.lock().unwrap()), (&b"hello"[..], 100));
-    assert!(save("/cut").is_err(), "a download that ends early is a failure");
+    let dl = transport.download(&format!("{base}/file"), &file, 0, 1024, &progress).unwrap();
+    assert_eq!((dl.bytes, std::fs::read(&file).unwrap().as_slice()), (5, &b"hello"[..]));
+    assert!(transport.download(&format!("{base}/cut"), &file, 0, 1024, &progress).is_err(), "a download that ends early is a failure");
 }
 
 #[cfg(target_os = "macos")]
@@ -452,6 +471,7 @@ mod mac {
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
 
+    use ks_utility::app_update::confirm;
     use ks_utility::app_update::install::{Context, Options, bundle_info, install_with_options, quarantine_remains};
     use ks_utility::app_update::signature::{SIGNATURE_NAME, SUMS_NAME};
     use ks_utility::sha256::sha256_file;
@@ -502,7 +522,7 @@ mod mac {
     struct Case {
         folder: Folder,
         installed: PathBuf,
-        updater: Updater<Arc<Fake>>,
+        updater: Updater<Fake>,
         started: RefCell<Vec<Vec<String>>>,
     }
 
@@ -559,7 +579,7 @@ mod mac {
             if !run(u.download()) {
                 return Err(message(u).0);
             }
-            let files = u.keep(None).expect("downloaded");
+            let ready = u.keep(None).expect("downloaded");
             let start = |c: &[String]| {
                 self.started.borrow_mut().push(c.to_vec());
                 Ok(())
@@ -568,8 +588,8 @@ mod mac {
             gone.wait().unwrap();
             let ctx = Context { os: "macos", exe: Some(self.installed.join("Contents/MacOS/ks-forge")), pid: gone.id(), start: &start };
             let options = Options { home: self.root().join("home"), retry_failed, grace_seconds: 30, ceiling_seconds: 3 };
-            install_with_options(&files.installer, APP_NAME, files.sums.as_bytes(), Some(&files.signature), &u.trust, &ctx, &options)
-                .map(|how| Note::new(&handed(how).0, false).key)
+            install_with_options(&ready.verified.file, APP_NAME, &ready.verified.sums, Some(&ready.verified.signature), &u.trust, &ctx, &options)
+                .map(|how| Note::new(&handed_msg(engine::handed_from(how)).0, false).key)
                 .map_err(|e| Note::new(&why_not(&e), true).key)
         }
 
