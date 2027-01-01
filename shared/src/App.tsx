@@ -8,6 +8,7 @@ import { ContextMenu, DeleteConfirmView, DialogView, Notices, Palette } from "./
 // Lazy-loaded heavy overlays so initial paint & startup-to-first-prompt stay minimal.
 const SettingsView = lazy(() => import("./components/Settings.tsx").then((m) => ({ default: m.SettingsView })));
 const FilePreview = lazy(() => import("./components/FilePreview.tsx"));
+const CheatSheet = lazy(() => import("./components/CheatSheet.tsx"));
 const WorkflowEditor = lazy(() => import("./components/WorkflowEditor.tsx"));
 
 export function App() {
@@ -26,6 +27,7 @@ export function App() {
       {s.overlay === "palette" && <Palette />}
       <Suspense fallback={null}>
         {s.overlay === "settings" && <SettingsView />}
+        {s.overlay === "cheatsheet" && <CheatSheet />}
         {s.overlay === "workflow-editor" && <WorkflowEditor />}
         {s.preview && <FilePreview />}
       </Suspense>

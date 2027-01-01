@@ -91,7 +91,7 @@ export interface Menu {
   items: (MenuItem | "separator")[];
 }
 
-export type Overlay = "none" | "palette" | "settings" | "workflow-editor";
+export type Overlay = "none" | "palette" | "settings" | "workflow-editor" | "cheatsheet";
 export type PaletteMode = "all" | "workflows" | "history" | "files";
 
 export interface AutocompleteState {
@@ -1895,7 +1895,7 @@ export class App {
     if (!action || (modalOpen() && action !== "quit")) return;
     const el = e.target instanceof HTMLElement ? e.target : null;
     const typing = !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable) && !el.closest(".terminal-surface");
-    const allowed: ActionId[] = ["palette", "openWorkflows", "toggleSidebar", "focusFileFilter", "toggleComposer", "openSettings", "quit"];
+    const allowed: ActionId[] = ["palette", "openWorkflows", "cheatSheet", "toggleSidebar", "focusFileFilter", "toggleComposer", "openSettings", "quit"];
     if ((overlayOpen || typing) && !allowed.includes(action)) return;
     if (action === "copy" && !this.session?.term.hasSelection()) return;
     e.preventDefault();
@@ -1955,6 +1955,8 @@ export class App {
         return this.state.overlay === "palette" && this.state.paletteMode === "all"
           ? this.closeOverlay()
           : this.openOverlay("palette", undefined, "all");
+      case "cheatSheet":
+        return this.state.overlay === "cheatsheet" ? this.closeOverlay() : this.openOverlay("cheatsheet");
       case "openWorkflows":
         return this.state.overlay === "palette" && this.state.paletteMode === "workflows"
           ? this.closeOverlay()
