@@ -4,6 +4,13 @@ All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
+- **Offline command cheat-sheet:** press **Cmd+/** (macOS) or **Ctrl+/** (Windows) to search common shell and git commands offline, in English and Hindi. Use the arrow keys to choose, **Enter** to copy a command, and **Esc** to close.
+- **More reliable updates:** updates now retry and resume downloads through the shared updater engine, fall back to the mirror address when the primary one cannot be reached, and show a temporarily busy status instead of failing on rate limits.
+- **Smaller macOS download:** the Mac disk image now uses tighter LZMA compression (`ULMO`).
+- Updated `ks-utility` to `v0.42.1`.
+
 ## [0.8.0] - 2026-12-25
 
 - **Run a command in a new tab:** open a command directly in a new tab via `--cmd <program> <arguments…>` (Windows) or a `.command` file (macOS). Arguments stay separate, quarantined `.command` files open their folder instead of running, and the tab stays open to show the exit status.
