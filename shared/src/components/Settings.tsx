@@ -754,7 +754,7 @@ function About() {
         <Switch label={t("ledger.faultToggle")} checked={s.faultJournalEnabled} onChange={toggleFaultJournal} />
       </Row>
       <div className="field">
-        <label htmlFor="ledger-kind">{t("ledger.noteTitle")}</label>
+        <label htmlFor="ledger-note">{t("ledger.noteTitle")}</label>
         <p className="hint">{t("ledger.noteHint")}</p>
         <div className="segmented" role="radiogroup" aria-label={t("ledger.noteTitle")}>
           {(["bug", "ux_polish", "idea"] as LedgerNoteKind[]).map((k) => (
