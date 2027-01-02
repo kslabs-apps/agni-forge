@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,63 @@ const BURST_MAX_BYTES: usize = 256 * 1024;
 const BURST_WINDOW: std::time::Duration = std::time::Duration::from_millis(4);
 /// How long the last output may take to arrive after the program ended.
 const EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+/// Maximum unacknowledged bytes allowed in flight from a PTY to its WebView (FG-044).
+pub const MAX_UNACKED_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Default)]
+struct FlowState {
+    unacked: usize,
+    closed: bool,
+}
+
+/// Byte-window backpressure gate between `pty-read` and WebView `term.write` callbacks.
+pub struct FlowControl {
+    max_unacked: usize,
+    state: Mutex<FlowState>,
+    cvar: Condvar,
+}
+
+impl FlowControl {
+    pub fn new(max_unacked: usize) -> Self {
+        Self { max_unacked, state: Mutex::new(FlowState::default()), cvar: Condvar::new() }
+    }
+
+    /// Blocks until sending `bytes` fits within the unacknowledged window (or closed), then
+    /// records `bytes` as in flight. Returns `false` if closed before sending.
+    pub fn acquire_and_record(&self, bytes: usize) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        while st.unacked > 0 && st.unacked.saturating_add(bytes) > self.max_unacked && !st.closed {
+            st = self.cvar.wait(st).unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        if st.closed {
+            return false;
+        }
+        st.unacked = st.unacked.saturating_add(bytes);
+        true
+    }
+
+    /// Acknowledges `bytes` rendered by the WebView and wakes a paused reader.
+    pub fn ack(&self, bytes: usize) {
+        if bytes == 0 {
+            return;
+        }
+        let mut st = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        st.unacked = st.unacked.saturating_sub(bytes);
+        self.cvar.notify_all();
+    }
+
+    /// Unblocks any paused reader immediately (on kill, exit timeout, or shutdown).
+    pub fn close(&self) {
+        let mut st = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        st.closed = true;
+        self.cvar.notify_all();
+    }
+
+    #[cfg(test)]
+    pub fn unacked(&self) -> usize {
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unacked
+    }
+}
 
 /// What to start in a pane: a profile's program, with its folder and variables.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -59,6 +116,7 @@ struct Session {
     master: Mutex<Box<dyn MasterPty + Send>>,
     write_tx: std::sync::mpsc::Sender<Vec<u8>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    flow: Arc<FlowControl>,
     pid: Option<u32>,
 }
 
@@ -139,19 +197,22 @@ impl Ptys {
                 }
             })
             .map_err(|e| msg!("error.spawn", program = &spec.program, detail = e))?;
+        let flow = Arc::new(FlowControl::new(MAX_UNACKED_BYTES));
         let session = Arc::new(Session {
             master: Mutex::new(pair.master),
             write_tx,
             killer: Mutex::new(child.clone_killer()),
+            flow: Arc::clone(&flow),
             pid: child.process_id(),
         });
         self.map.lock().expect("pty map").insert(id, session);
 
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let read_flow = Arc::clone(&flow);
         std::thread::Builder::new()
             .name(format!("pty-read-{id}"))
             .spawn(move || {
-                read_loop(reader, out);
+                read_loop(reader, &read_flow, out);
                 let _ = done_tx.send(());
             })
             .map_err(|e| msg!("error.spawn", program = &spec.program, detail = e))?;
@@ -160,11 +221,12 @@ impl Ptys {
             .name(format!("pty-wait-{id}"))
             .spawn(move || {
                 let code = child.wait().map(|s| s.exit_code()).unwrap_or(1);
-                // Dropping the master closes the ConPTY on Windows. The last output is read
-                // until the pipe ends, but ConPTY does not always end it, so the exit is
-                // reported after at most EXIT_GRACE either way.
-                ptys.map.lock().expect("pty map").remove(&id);
+                // Dropping the master closes the ConPTY on Windows. Keep the session in `ptys.map`
+                // during EXIT_GRACE so in-flight `pty_ack` calls can drain remaining output; then
+                // close `flow` to unblock any stalled reader before removing the session.
                 let _ = done_rx.recv_timeout(EXIT_GRACE);
+                flow.close();
+                ptys.map.lock().expect("pty map").remove(&id);
                 exited(Exit { id, code });
             })
             .map_err(|e| msg!("error.spawn", program = &spec.program, detail = e))?;
@@ -194,11 +256,18 @@ impl Ptys {
             .map_err(|e| msg!("error.write", detail = e))
     }
 
+    pub fn ack(&self, id: u32, bytes: usize) {
+        if let Some(s) = self.get(id) {
+            s.flow.ack(bytes);
+        }
+    }
+
     pub fn kill(&self, id: u32) {
-        if let Some(s) = self.get(id)
-            && let Ok(mut k) = s.killer.lock()
-        {
-            let _ = k.kill();
+        if let Some(s) = self.get(id) {
+            s.flow.close();
+            if let Ok(mut k) = s.killer.lock() {
+                let _ = k.kill();
+            }
         }
     }
 
@@ -272,21 +341,31 @@ fn is_busy(_: &Session) -> bool {
     false
 }
 
-fn read_loop(mut reader: Box<dyn Read + Send>, out: impl Fn(Vec<u8>)) {
+fn read_loop(mut reader: Box<dyn Read + Send>, flow: &FlowControl, out: impl Fn(Vec<u8>)) {
     let mut buf = vec![0u8; READ_CHUNK];
     let mut pending: Vec<u8> = Vec::new();
     let mut burst_started: Option<std::time::Instant> = None;
+    let flush = |chunk: Vec<u8>| -> bool {
+        if chunk.is_empty() {
+            return true;
+        }
+        if !flow.acquire_and_record(chunk.len()) {
+            return false;
+        }
+        out(chunk);
+        true
+    };
     loop {
         match reader.read(&mut buf) {
             Ok(0) => {
-                if !pending.is_empty() {
-                    out(std::mem::take(&mut pending));
-                }
+                let _ = flush(std::mem::take(&mut pending));
                 break;
             }
             Ok(n) => {
                 if pending.is_empty() && n < INTERACTIVE_FLUSH_THRESHOLD {
-                    out(buf[..n].to_vec());
+                    if !flush(buf[..n].to_vec()) {
+                        break;
+                    }
                     continue;
                 }
                 if pending.is_empty() {
@@ -295,15 +374,15 @@ fn read_loop(mut reader: Box<dyn Read + Send>, out: impl Fn(Vec<u8>)) {
                 pending.extend_from_slice(&buf[..n]);
                 let elapsed = burst_started.map_or(BURST_WINDOW, |t| t.elapsed());
                 if pending.len() >= BURST_MAX_BYTES || elapsed >= BURST_WINDOW || n < INTERACTIVE_FLUSH_THRESHOLD {
-                    out(std::mem::take(&mut pending));
+                    if !flush(std::mem::take(&mut pending)) {
+                        break;
+                    }
                     burst_started = None;
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => {
-                if !pending.is_empty() {
-                    out(std::mem::take(&mut pending));
-                }
+                let _ = flush(std::mem::take(&mut pending));
                 break;
             }
         }
@@ -364,11 +443,19 @@ mod tests {
         let tx2 = tx.clone();
         let code = Arc::new(Mutex::new(None));
         let code2 = Arc::clone(&code);
+        let ptys_out = Arc::clone(&ptys);
+        let id_cell = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let id_out = Arc::clone(&id_cell);
         let id = ptys.spawn(
             &spec,
             &ctx,
             move |b| {
+                let len = b.len();
                 let _ = tx.send(Some(b));
+                let sid = id_out.load(Ordering::Acquire);
+                if sid != 0 {
+                    ptys_out.ack(sid, len);
+                }
             },
             move |e| {
                 *code2.lock().unwrap() = Some(e.code);
@@ -377,6 +464,7 @@ mod tests {
         )
         .expect("spawn")
         .id;
+        id_cell.store(id, Ordering::Release);
         let mut out = Vec::new();
         let mut answered = false;
         while let Ok(Some(b)) = rx.recv_timeout(Duration::from_secs(20)) {
@@ -663,6 +751,82 @@ mod tests {
             assert!(out.contains(&format!("]133;C;ksf={nonce}\x07")), "{shell} missing signed 133;C: {out:?}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // issue: FG-044
+    #[test]
+    fn fg044_flow_control_bounds_300mib_stream_without_deadlock() {
+        struct BurstReader {
+            remaining: usize,
+        }
+        impl Read for BurstReader {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.remaining == 0 {
+                    return Ok(0);
+                }
+                let n = buf.len().min(self.remaining);
+                buf[..n].fill(b'x');
+                self.remaining -= n;
+                Ok(n)
+            }
+        }
+
+        const TOTAL: usize = 300 * 1024 * 1024;
+        let flow = Arc::new(FlowControl::new(MAX_UNACKED_BYTES));
+        let max_in_flight = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (tx, rx) = mpsc::channel::<usize>();
+
+        let reader_flow = Arc::clone(&flow);
+        let obs_flow = Arc::clone(&flow);
+        let max_seen = Arc::clone(&max_in_flight);
+        let reader_thread = std::thread::spawn(move || {
+            read_loop(Box::new(BurstReader { remaining: TOTAL }), &reader_flow, move |chunk| {
+                let cur = obs_flow.unacked();
+                max_seen.fetch_max(cur, Ordering::Relaxed);
+                let _ = tx.send(chunk.len());
+            });
+        });
+
+        let mut received = 0usize;
+        let mut paused_once = false;
+        while let Ok(len) = rx.recv_timeout(Duration::from_secs(10)) {
+            if !paused_once && received + len >= MAX_UNACKED_BYTES / 2 {
+                // Give the producer a moment to fill the window and prove it blocks.
+                std::thread::sleep(Duration::from_millis(20));
+                assert!(flow.unacked() <= MAX_UNACKED_BYTES, "in-flight exceeded window: {}", flow.unacked());
+                paused_once = true;
+            }
+            received += len;
+            flow.ack(len);
+        }
+
+        reader_thread.join().expect("read_loop thread panicked");
+        assert_eq!(received, TOTAL, "all 300 MiB must be delivered");
+        assert_eq!(flow.unacked(), 0, "all bytes must be acked at EOF");
+        let peak = max_in_flight.load(Ordering::Relaxed);
+        assert!(peak <= MAX_UNACKED_BYTES, "peak in-flight {peak} exceeded {MAX_UNACKED_BYTES}");
+        assert!(peak > 0);
+    }
+
+    // issue: FG-044
+    #[test]
+    fn fg044_close_unblocks_stalled_reader_immediately() {
+        let flow = Arc::new(FlowControl::new(1024));
+        assert!(flow.acquire_and_record(1024));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let f2 = Arc::clone(&flow);
+        let t = std::thread::spawn(move || {
+            let _ = entered_tx.send(());
+            let allowed = f2.acquire_and_record(512);
+            let _ = done_tx.send(allowed);
+        });
+        entered_rx.recv_timeout(Duration::from_secs(2)).expect("thread entered");
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(done_rx.try_recv().is_err(), "reader must stay paused while window is full");
+        flow.close();
+        assert!(!done_rx.recv_timeout(Duration::from_secs(2)).expect("reader unblocked on close"));
+        t.join().expect("thread finished");
     }
 
     #[test]

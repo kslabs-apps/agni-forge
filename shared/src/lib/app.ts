@@ -888,11 +888,12 @@ export class App {
     this.updateWindowTitle();
   }
 
-  private async confirmClose(sessions: Session[]): Promise<boolean> {
+  private async confirmClose(sessions: Session[], includeFrontendState = false): Promise<boolean> {
     if (!this.state.settings.confirmClose) return true;
     const ids = sessions.map((s) => s.ptyId).filter((x): x is number => x !== null);
     const busy = ids.length ? await api.busy(ids).catch(() => []) : [];
-    if (busy.length === 0) return true;
+    const hasRunning = includeFrontendState && sessions.some((s) => s.hasRunningCommand);
+    if (busy.length === 0 && !hasRunning) return true;
     return this.confirm({ title: t("confirm.closeTitle"), body: t("confirm.closeBody"), ok: t("confirm.closeOk"), danger: true });
   }
 
@@ -1130,7 +1131,9 @@ export class App {
     this.showToast(t("toast.workspaceSaved", { name: ws.name }));
   }
 
-  loadNamedWorkspace(ws: SavedWorkspace): void {
+  async loadNamedWorkspace(ws: SavedWorkspace): Promise<boolean> {
+    const existing = [...this.sessions.values()];
+    if (!(await this.confirmClose(existing, true))) return false;
     // Cleanly dispose existing tabs & rebuild from the saved workspace snapshot.
     for (const s of this.sessions.values()) s.dispose();
     this.sessions.clear();
@@ -1140,6 +1143,7 @@ export class App {
     }
     if (ws.rootDir) this.openFolderInSidebar(ws.rootDir);
     this.showToast(t("toast.workspaceLoaded", { name: ws.name }));
+    return true;
   }
 
   deleteNamedWorkspace(id: string): void {

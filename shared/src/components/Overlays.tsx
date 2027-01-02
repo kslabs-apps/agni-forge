@@ -196,7 +196,7 @@ export function Palette() {
           badge: t("workspace.badge"),
           hint: "",
           icon: "layers",
-          run: () => app.loadNamedWorkspace(ws),
+          run: () => void app.loadNamedWorkspace(ws),
         });
       }
       for (const a of ACTIONS) {
