@@ -4,6 +4,19 @@ All notable changes to Agni Forge, named KS Forge up to 0.5.0. Versions follow [
 
 ## [Unreleased]
 
+## [0.9.1] - 2027-01-02
+
+- **Stronger project workflow safety (FG-040):** before running a project workflow, the trust and warning prompts now show the full execution plan (all steps, splits, and working directories), bind trust to that plan's fingerprint so edited workflow files ask again, check every step for destructive commands, require trust for multi-step project inserts, and refuse line breaks when inserting into a prompt.
+- **Preserves `ignorespace` history privacy (FG-041):** commands starting with a space or tab are no longer trimmed from the front before history recording, so secret commands prefixed with whitespace stay out of saved history.
+- **Signed shell-integration marks (FG-042):** integrated PTY spawns attach a random 128-bit `KSF_NONCE` (non-overridable from profile env); all four shell integration scripts copy it into a non-exported variable and clear `KSF_NONCE` from child environments, preventing output from forging `OSC 133` / `OSC 633;E` command blocks or history entries.
+- **Safer workspace switching (FG-043):** switching to a named workspace now asks for confirmation when any open tab still has a running command.
+- **Bounded PTY output flow control (FG-044):** added a `4 MiB` unacknowledged byte window between the PTY reader and WebView with immediate unblock on close/kill so heavy output bursts cannot overwhelm the UI.
+- **Local terminal query responses (FG-045):** synthetic terminal query replies (CSI DA/DSR/CPR and OSC color responses) are no longer broadcast to sibling panes during Broadcast Input.
+- **No leaked PTY on mid-spawn close (FG-046):** closing a tab while its shell is still starting now kills the spawned PTY immediately and drops late callbacks.
+- **Offline issue ledger:** added the opt-out local fault journal and Settings controls (English and Hindi), wired to real filesystem/PTY fault callers with no network upload.
+- **Own-computer release builds (`D121`):** added `release-build.json` and wired `.github/workflows/release.yml` so releases default to building on our own M5 Mac and Windows PC (`KS_BUILD_PLACE=own`), with zero GitHub compile jobs by default and `own-release-publish.yml` verifying, signing, and publishing the draft.
+- Updated `ks-utility` to `v0.44.4`.
+
 ## [0.9.0] - 2027-01-01
 
 - **Offline command cheat-sheet:** press **Cmd+/** (macOS) or **Ctrl+/** (Windows) to search common shell and git commands offline, in English and Hindi. Use the arrow keys to choose, **Enter** to copy a command, and **Esc** to close.

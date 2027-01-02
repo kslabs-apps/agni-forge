@@ -1,0 +1,52 @@
+{
+  "app": "agni-forge",
+  "repo": "kslabs-apps/agni-forge",
+  "renamedFrom": "KS Forge",
+  "cargo": {
+    "lock": "shared/src-tauri/Cargo.lock",
+    "manifest": "shared/src-tauri/Cargo.toml"
+  },
+  "target": "shared/src-tauri/target",
+  "files": {
+    "mac": {
+      "prod": "ks-forge-v{version}-macos-arm64.dmg",
+      "dev": "ks-forge-dev-{version}-macos-arm64.dmg"
+    },
+    "windows": {
+      "prod": "ks-forge-v{version}-windows-x64-setup.exe",
+      "dev": "ks-forge-dev-{version}-windows-x64-setup.exe"
+    }
+  },
+  "mac": {
+    "bundle": {
+      "prod": "{target}/release/bundle/macos/Agni Forge.app",
+      "dev": "{target}/release/bundle/macos/Agni Forge DEV.app"
+    },
+    "installed": "/Applications/Agni Forge.app"
+  },
+  "steps": {
+    "prepare": [
+      { "run": ["npm", "ci"], "in": "shared" },
+      { "run": ["node", "scripts/set-version.mjs", "v{version}"], "warm": false }
+    ],
+    "compile": [
+      { "run": ["npm", "run", "tauri", "build", "--", "--bundles", "app"], "in": "shared", "platform": "mac", "variant": "prod" },
+      { "run": ["npm", "run", "tauri", "build", "--", "--bundles", "app", "--config", "src-tauri/tauri.dev.conf.json", "--features", "ks-selftest"], "in": "shared", "platform": "mac", "variant": "dev" },
+      { "run": ["npm", "run", "tauri", "build", "--", "--bundles", "nsis"], "in": "shared", "platform": "windows", "variant": "prod" },
+      { "run": ["npm", "run", "tauri", "build", "--", "--bundles", "nsis", "--config", "src-tauri/tauri.dev.conf.json", "--features", "ks-selftest"], "in": "shared", "platform": "windows", "variant": "dev" }
+    ],
+    "mac.sign": [
+      { "run": ["sh", "scripts/mac/sign-app.sh", "{bundle}", "{identity}"], "rehearse": true },
+      { "run": ["sh", "scripts/mac/verify-signed.sh", "{bundle}", "{identity}"], "rehearse": true }
+    ],
+    "mac.package": [
+      { "run": ["sh", "scripts/mac/check-bundle.sh", "{bundle}"] },
+      { "run": ["node", "scripts/check-no-selftest.mjs", "shared/dist", "{bundle}/Contents/MacOS/ks-forge"], "variant": "prod" },
+      { "run": ["sh", "desktop/mac/make-dmg.sh", "{bundle}", "{file}"] }
+    ],
+    "windows.package": [
+      { "run": ["node", "scripts/check-no-selftest.mjs", "shared/dist", "{target}/release/ks-forge.exe"], "variant": "prod" },
+      { "run": ["sh", "-c", "set -- \"$1\"/*-setup.exe; [ $# -eq 1 ] && [ -f \"$1\" ] || { echo \"expected one installer, found: $*\"; exit 1; }; cp \"$1\" \"$2\"", "_", "{target}/release/bundle/nsis", "{file}"] }
+    ]
+  }
+}
