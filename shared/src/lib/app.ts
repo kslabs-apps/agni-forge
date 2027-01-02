@@ -35,11 +35,9 @@ import { errorText, isMsg, setLanguage, t, tk, type TextKey } from "./i18n.ts";
 import {
   autoParameterizeCommand,
   BUILT_IN_WORKFLOWS,
-  isDestructiveCommand,
+  executeWorkflow,
   parseWorkflowsFile,
   parseWorkspacesFile,
-  renderTemplate,
-  resolveCommandForPlatform,
   serializeWorkflows,
   type SavedWorkspace,
   type Workflow,
@@ -1031,36 +1029,18 @@ export class App {
   async runWorkflow(wf: Workflow, values: Record<string, string>, immediateOverride?: boolean): Promise<void> {
     const s = this.session;
     if (!s) return;
-    const rawCmd = resolveCommandForPlatform(wf, this.state.platform, s.profile.id);
-    const rendered = renderTemplate(rawCmd, values, wf.params).trim();
-    const shouldRun = immediateOverride ?? wf.runMode === "run";
-
-    // Project workflows require explicit per-repo trust before immediate execution.
-    if (wf.source === "project" && shouldRun && !this.trustedProjectRoots.has(this.state.projectWorkflowsRoot)) {
-      const ok = await this.confirm({
-        title: t("workflow.trustTitle"),
-        body: t("workflow.trustBody", { folder: this.state.projectWorkflowsRoot }),
-        detail: rendered,
-        ok: t("workflow.trustOk"),
-      });
-      if (!ok) return;
-      this.trustedProjectRoots.add(this.state.projectWorkflowsRoot);
-    }
-
-    if (shouldRun && (wf.confirmBeforeRun || isDestructiveCommand(rendered))) {
-      const ok = await this.confirm({
-        title: t("workflow.confirmTitle"),
-        body: t("workflow.confirmBody"),
-        detail: rendered,
-        ok: t("workflow.runNow"),
-        danger: true,
-      });
-      if (!ok) return;
-    }
-
-    if (wf.steps && wf.steps.length > 0 && shouldRun) {
-      for (const step of wf.steps) {
-        const cmd = renderTemplate(step.command, values, wf.params).trim();
+    await executeWorkflow({
+      wf,
+      values,
+      platform: this.state.platform,
+      shellId: s.profile.id,
+      projectRoot: this.state.projectWorkflowsRoot,
+      trustedRoots: this.trustedProjectRoots,
+      immediateOverride,
+      confirm: (d) => this.confirm(d),
+      toast: (msg) => this.showToast(msg),
+      typeText: (text) => s.typeText(text),
+      runStep: (step) => {
         let target: Session | undefined = this.session;
         if (step.split === "row") target = this.split("row", step.cwd);
         else if (step.split === "column") target = this.split("column", step.cwd);
@@ -1068,14 +1048,20 @@ export class App {
           this.newTab(undefined, step.cwd);
           target = this.session;
         }
-        if (cmd && target) {
-          setTimeout(() => target?.typeText(cmd + "\r"), step.split && step.split !== "none" ? 350 : 0);
+        if (step.command && target) {
+          setTimeout(() => target?.typeText(step.command + "\r"), step.split !== "none" ? 350 : 0);
         }
-      }
-      return;
-    }
-
-    s.typeText(shouldRun ? rendered + "\r" : rendered);
+      },
+      texts: {
+        trustTitle: t("workflow.trustTitle"),
+        trustBody: (folder) => t("workflow.trustBody", { folder }),
+        trustOk: t("workflow.trustOk"),
+        confirmTitle: t("workflow.confirmTitle"),
+        confirmBody: t("workflow.confirmBody"),
+        runNow: t("workflow.runNow"),
+        insertNewlineRefused: t("workflow.insertNewlineRefused"),
+      },
+    });
   }
 
   saveWorkflow(wf: Workflow): void {

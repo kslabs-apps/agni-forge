@@ -409,6 +409,7 @@
   "workflow.trustOk": "Trust and run",
   "workflow.confirmTitle": "Run this command?",
   "workflow.confirmBody": "Check the rendered command carefully before running it.",
+  "workflow.insertNewlineRefused": "Cannot insert a command with line breaks. Review and run it instead.",
   "workflow.import": "Import workflows",
   "workflow.export": "Copy workflows",
   "workflow.exported": "Workflows copied as JSON.",

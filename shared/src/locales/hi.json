@@ -405,6 +405,7 @@
   "workflow.trustOk": "भरोसा करें और चलाएं",
   "workflow.confirmTitle": "यह कमांड चलाएं?",
   "workflow.confirmBody": "चलाने से पहले पूरी कमांड ध्यान से देख लें।",
+  "workflow.insertNewlineRefused": "नई लाइन वाली कमांड प्रॉम्प्ट पर नहीं डाली जा सकती। पहले जांचकर चलाएं।",
   "workflow.import": "वर्कफ़्लो इम्पोर्ट करें",
   "workflow.export": "वर्कफ़्लो कॉपी करें",
   "workflow.exported": "वर्कफ़्लो JSON के रूप में कॉपी हो गए।",
