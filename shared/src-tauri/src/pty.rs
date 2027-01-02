@@ -59,6 +59,7 @@ struct Session {
 pub struct Ptys {
     next: AtomicU32,
     map: Mutex<HashMap<u32, Arc<Session>>>,
+    ledger: Mutex<Option<Arc<crate::ledger::Ledger>>>,
 }
 
 pub struct Context<'a> {
@@ -68,6 +69,17 @@ pub struct Context<'a> {
 }
 
 impl Ptys {
+    /// Attaches the offline fault ledger so real PTY/spawn failures are recorded (Spec 103 A7).
+    pub fn set_ledger(&self, ledger: Arc<crate::ledger::Ledger>) {
+        *self.ledger.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ledger);
+    }
+
+    fn record_fault(&self, code: ks_utility::journal::EventCode) {
+        if let Some(ledger) = self.ledger.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
+            ledger.record_fault(code, None);
+        }
+    }
+
     /// Starts `spec`. Output goes to `out`; `exited` runs once when the program ends,
     /// after its last output was sent.
     pub fn spawn(
@@ -78,12 +90,24 @@ impl Ptys {
         exited: impl FnOnce(Exit) + Send + 'static,
     ) -> Result<u32, Msg> {
         let size = PtySize { rows: spec.rows.max(2), cols: spec.cols.max(2), pixel_width: 0, pixel_height: 0 };
-        let pair = native_pty_system().openpty(size).map_err(|e| msg!("error.ptyOpen", detail = e))?;
+        let pair = native_pty_system().openpty(size).map_err(|e| {
+            self.record_fault(ks_utility::journal::EventCode::ShellHelperCrashed);
+            msg!("error.ptyOpen", detail = e)
+        })?;
         let cmd = build_command(spec, ctx);
-        let mut child = pair.slave.spawn_command(cmd).map_err(|e| msg!("error.spawn", program = &spec.program, detail = e))?;
+        let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
+            self.record_fault(ks_utility::journal::EventCode::ShellHelperCrashed);
+            msg!("error.spawn", program = &spec.program, detail = e)
+        })?;
         drop(pair.slave);
-        let reader = pair.master.try_clone_reader().map_err(|e| msg!("error.ptyOpen", detail = e))?;
-        let mut writer = pair.master.take_writer().map_err(|e| msg!("error.ptyOpen", detail = e))?;
+        let reader = pair.master.try_clone_reader().map_err(|e| {
+            self.record_fault(ks_utility::journal::EventCode::ShellHelperCrashed);
+            msg!("error.ptyOpen", detail = e)
+        })?;
+        let mut writer = pair.master.take_writer().map_err(|e| {
+            self.record_fault(ks_utility::journal::EventCode::ShellHelperCrashed);
+            msg!("error.ptyOpen", detail = e)
+        })?;
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let (write_tx, write_rx) = std::sync::mpsc::channel::<Vec<u8>>();
         std::thread::Builder::new()
@@ -528,6 +552,30 @@ mod tests {
         ptys.kill(id);
         let text = String::from_utf8_lossy(&out);
         assert!(text.contains(expected.trim_end()), "missing ordered output in {text:?}");
+    }
+
+    // Spec 103 A7 / D80: trigger a real PTY spawn failure and assert the fault entry
+    // is recorded in `fault-journal.jsonl`.
+    #[test]
+    fn a7_real_pty_spawn_failure_records_fault() {
+        let dir = std::env::temp_dir().join(format!("ksforge-pty-a7-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ledger = Arc::new(crate::ledger::Ledger::new(&dir, "0.9.0".into(), true));
+        let ptys = Arc::new(Ptys::default());
+        ptys.set_ledger(Arc::clone(&ledger));
+        let ctx = Context { home: &dir, integration_dir: &dir, version: "0.9.0" };
+        let res = ptys.spawn(
+            &SpawnSpec { program: "/nonexistent/ks-forge-missing-shell".into(), cols: 80, rows: 24, ..Default::default() },
+            &ctx,
+            |_| {},
+            |_| {},
+        );
+        assert!(res.is_err(), "expected missing shell spawn to fail");
+        let faults = ledger.read_faults();
+        assert_eq!(faults.len(), 1, "expected 1 recorded fault after real spawn failure");
+        assert_eq!(faults[0].code, ks_utility::journal::EventCode::ShellHelperCrashed);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -101,6 +101,8 @@ export interface Settings {
   paneMiniHeaders: boolean;
   workflowsIncludeBuiltins: boolean;
   workflowsIncludeProjectRecipes: boolean;
+  /** Offline 15-day anonymized fault journal (Spec 96 §2). */
+  faultJournalEnabled: boolean;
 }
 
 export interface FoundShell {
@@ -220,6 +222,7 @@ export function defaults(platform: Platform): Settings {
     paneMiniHeaders: true,
     workflowsIncludeBuiltins: true,
     workflowsIncludeProjectRecipes: true,
+    faultJournalEnabled: true,
   };
 }
 
@@ -310,6 +313,7 @@ export function normalize(raw: unknown, found: FoundShell[], platform: Platform)
     "autocompleteEnabled", "autocompleteGhost", "autocompletePopup", "autocompleteTabAccepts", "autocompleteImportShellHistory",
     "sidebarVisible", "treeShowHidden", "treeRespectGitignore", "treeFollowTerminal", "treePreviewOnClick",
     "commandBlocksEnabled", "paneMiniHeaders", "workflowsIncludeBuiltins", "workflowsIncludeProjectRecipes",
+    "faultJournalEnabled",
   ] as const) {
     take(k, isBool);
   }

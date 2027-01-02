@@ -23,6 +23,10 @@ impl SettingsFile {
         self.file.path()
     }
 
+    pub fn watched(&self) -> &WatchedFile {
+        &self.file
+    }
+
     pub fn read(&self) -> Option<String> {
         self.file.read()
     }

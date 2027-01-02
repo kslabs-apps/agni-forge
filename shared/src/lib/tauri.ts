@@ -134,6 +134,24 @@ export interface PathCandidate {
   kind: "dir" | "file";
 }
 
+export type LedgerNoteKind = "bug" | "ux_polish" | "idea";
+
+export interface LedgerNote {
+  id: string;
+  ts: number;
+  kind: LedgerNoteKind;
+  status: "open" | "harvested";
+  screenId: string;
+  text: string;
+}
+
+export interface LedgerStatus {
+  enabled: boolean;
+  faultCount: number;
+  openNoteCount: number;
+  dir: string;
+}
+
 /** Raw channel data arrives as an ArrayBuffer in WebKit; other web views may hand a typed
  *  array, a plain array of numbers, or an object with numbered keys. */
 export function toBytes(m: unknown): Uint8Array {
@@ -243,6 +261,11 @@ export const api = {
     invoke<PathCandidate[]>("complete_paths", { cwd, partial, dirsOnly, limit }),
   completeCommands: () => invoke<string[]>("complete_commands"),
   exportTextFile: (path: string, content: string) => invoke<void>("export_text_file", { path, content }),
+  ledgerStatus: () => invoke<LedgerStatus>("ledger_status"),
+  ledgerSetEnabled: (enabled: boolean) => invoke<void>("ledger_set_enabled", { enabled }),
+  ledgerAddNote: (kind: LedgerNoteKind, screenId: string, text: string) =>
+    invoke<LedgerNote>("ledger_add_note", { kind, screenId, text }),
+  ledgerListNotes: () => invoke<LedgerNote[]>("ledger_list_notes"),
 };
 
 export function onPtyExit(f: (e: { id: number; code: number }) => void): Promise<UnlistenFn> {

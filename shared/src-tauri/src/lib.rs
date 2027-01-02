@@ -10,6 +10,7 @@ mod fs_watch;
 mod git_status;
 mod history;
 mod integration;
+mod ledger;
 pub mod msg;
 mod pty;
 pub mod recipes;
@@ -79,6 +80,7 @@ struct App {
     workflows: Arc<watched_file::WatchedFile>,
     workspaces: Arc<watched_file::WatchedFile>,
     history: Arc<history::HistoryStore>,
+    ledger: Arc<ledger::Ledger>,
     tree_watcher: fs_watch::TreeWatcher,
     search_gen: Arc<AtomicU64>,
     focused: Arc<AtomicBool>,
@@ -221,7 +223,8 @@ fn settings_read(app: State<App>) -> Option<String> {
 /// Writes the settings and tells the other windows, which apply them too.
 #[tauri::command]
 fn settings_write(window: tauri::WebviewWindow, app: State<App>, text: String) -> Result<(), Msg> {
-    app.settings.write(&text).map_err(|e| msg!("error.settingsWrite", detail = e))?;
+    ledger::save_watched_file(app.settings.watched(), &text, &app.ledger)?;
+    app.ledger.set_enabled(ledger::fault_journal_enabled(&text));
     let from = window.label().to_string();
     let _ = window.app_handle().emit_filter("settings-synced", text, |t| match t {
         tauri::EventTarget::WebviewWindow { label } | tauri::EventTarget::Window { label } | tauri::EventTarget::Webview { label } => label != &from,
@@ -233,7 +236,10 @@ fn settings_write(window: tauri::WebviewWindow, app: State<App>, text: String) -
 #[tauri::command]
 fn settings_open_file(app: State<App>) -> Result<(), Msg> {
     if app.settings.read().is_none() {
-        app.settings.write("{}\n").map_err(|e| msg!("error.settingsWrite", detail = e))?;
+        app.settings.write("{}\n").map_err(|e| {
+            app.ledger.record_fault(ledger::io_error_event_code(&e), None);
+            msg!("error.settingsWrite", detail = e)
+        })?;
     }
     system::open_in_editor(app.settings.path())
 }
@@ -396,7 +402,7 @@ fn workflows_read(app: State<App>) -> Option<String> {
 
 #[tauri::command]
 fn workflows_write(window: tauri::WebviewWindow, app: State<App>, text: String) -> Result<(), Msg> {
-    app.workflows.write(&text).map_err(|e| msg!("error.settingsWrite", detail = e))?;
+    ledger::save_watched_file(&app.workflows, &text, &app.ledger)?;
     let from = window.label().to_string();
     let _ = window.app_handle().emit_filter("workflows-synced", text, |t| match t {
         tauri::EventTarget::WebviewWindow { label } | tauri::EventTarget::Window { label } | tauri::EventTarget::Webview { label } => label != &from,
@@ -412,7 +418,7 @@ fn workspaces_read(app: State<App>) -> Option<String> {
 
 #[tauri::command]
 fn workspaces_write(app: State<App>, text: String) -> Result<(), Msg> {
-    app.workspaces.write(&text).map_err(|e| msg!("error.settingsWrite", detail = e))
+    ledger::save_watched_file(&app.workspaces, &text, &app.ledger)
 }
 
 #[tauri::command]
@@ -472,12 +478,37 @@ async fn complete_commands() -> Vec<String> {
 
 /// Saves exported terminal output to a local text file inside the user's chosen path.
 #[tauri::command]
-fn export_text_file(path: String, content: String) -> Result<(), Msg> {
+fn export_text_file(app: State<App>, path: String, content: String) -> Result<(), Msg> {
     let p = std::path::Path::new(&path);
     if !p.is_absolute() {
         return Err(msg!("error.treeWrite", detail = "path must be absolute"));
     }
-    ks_utility::atomic::write_atomic(p, content.as_bytes()).map_err(|e| msg!("error.treeWrite", detail = e))
+    ks_utility::atomic::write_atomic(p, content.as_bytes()).map_err(|e| {
+        app.ledger.record_fault(ledger::io_error_event_code(&e), None);
+        msg!("error.treeWrite", detail = e)
+    })
+}
+
+// ----- Offline Issue Ledger (Spec 96 §2) -----
+
+#[tauri::command]
+fn ledger_status(app: State<App>) -> ledger::LedgerStatusDto {
+    app.ledger.status()
+}
+
+#[tauri::command]
+fn ledger_set_enabled(app: State<App>, enabled: bool) {
+    app.ledger.set_enabled(enabled);
+}
+
+#[tauri::command]
+fn ledger_add_note(app: State<App>, kind: String, screen_id: String, text: String) -> Result<ledger::LedgerNoteDto, Msg> {
+    app.ledger.add_note(&kind, &screen_id, &text)
+}
+
+#[tauri::command]
+fn ledger_list_notes(app: State<App>) -> Result<Vec<ledger::LedgerNoteDto>, Msg> {
+    app.ledger.list_notes()
 }
 
 #[tauri::command]
@@ -732,7 +763,8 @@ pub fn run() {
                 (data_dir, config_dir, home) = (c.join("data"), c, h);
             }
             let integration_dir = data_dir.join("shell-integration");
-            if let Err(e) = integration::install(&integration_dir) {
+            let integration_err = integration::install(&integration_dir).err();
+            if let Some(ref e) = integration_err {
                 eprintln!("could not write the shell integration scripts: {e}");
             }
             let version = app.package_info().version.to_string();
@@ -754,7 +786,15 @@ pub fn run() {
                 let _ = tree_handle.emit("tree-fs-changed", ev);
             });
             tree_watcher.set_paused(true);
-            let restore = settings.read().as_deref().map(restore_enabled).unwrap_or(true);
+            let initial_settings = settings.read();
+            let restore = initial_settings.as_deref().map(restore_enabled).unwrap_or(true);
+            let fault_journal_on = initial_settings.as_deref().map(ledger::fault_journal_enabled).unwrap_or(true);
+            let ledger = Arc::new(ledger::Ledger::new(&data_dir, version.clone(), fault_journal_on));
+            if let Some(ref e) = integration_err {
+                ledger.record_fault(ledger::io_error_event_code(e), None);
+            }
+            let ptys = Arc::new(pty::Ptys::default());
+            ptys.set_ledger(Arc::clone(&ledger));
             let windows = handle.clone();
             let updater = updates::Updater::new(
                 version.clone(),
@@ -763,13 +803,14 @@ pub fn run() {
                 Box::new(move |v| drop(windows.emit("update-state", v))),
             );
             app.manage(App {
-                ptys: Arc::new(pty::Ptys::default()),
+                ptys,
                 windows: wins::Windows::default(),
                 session: session_store::SessionStore::new(&data_dir),
                 settings,
                 workflows,
                 workspaces,
                 history,
+                ledger,
                 tree_watcher,
                 search_gen: Arc::new(AtomicU64::new(0)),
                 focused,
@@ -873,6 +914,10 @@ pub fn run() {
             complete_paths,
             complete_commands,
             export_text_file,
+            ledger_status,
+            ledger_set_enabled,
+            ledger_add_note,
+            ledger_list_notes,
             clipboard_read,
             clipboard_write,
             update_state,
