@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { app } from "../lib/app.ts";
 import { useApp } from "../lib/useApp.ts";
-import { t, tk, type TextKey } from "../lib/i18n.ts";
+import { t, tk, errorText, type TextKey } from "../lib/i18n.ts";
 import { ACTIONS, conflicts, display, effectiveBindings, fromEvent, normalize, defaultBindings, type ActionId } from "../lib/keys.ts";
 import { FONT_WEIGHTS, LIMITS, TAB_ICONS, defaultFont, type CursorStyle, type OptionAsMeta, type Profile, type ScreenReaderMode, type Settings as S, type SidebarSide } from "../lib/settings.ts";
 import { parseTheme, type Theme } from "../lib/themes.ts";
 import { parseWorkflowsFile, serializeWorkflows } from "../lib/workflows.ts";
 import { joinArgs, splitArgs } from "../lib/text.ts";
-import { api } from "../lib/tauri.ts";
+import { api, type LedgerNoteKind, type LedgerStatus } from "../lib/tauri.ts";
 import { updatesOptions } from "../lib/updates.ts";
 import { mountUpdatesSection } from "ks-utility";
 import { Icon } from "./Icon.tsx";
@@ -699,7 +699,39 @@ function Productivity() {
 }
 
 function About() {
-  const { info } = useApp();
+  const { info, settings: s } = useApp();
+  const [kind, setKind] = useState<LedgerNoteKind>("bug");
+  const [noteText, setNoteText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [ledgerInfo, setLedgerInfo] = useState<LedgerStatus | null>(null);
+  const [noteFeedback, setNoteFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api.ledgerStatus().then(setLedgerInfo).catch(() => {});
+  }, []);
+
+  const submitNote = async () => {
+    const trimmed = noteText.trim();
+    if (!trimmed || saving) return;
+    setSaving(true);
+    setNoteFeedback(null);
+    try {
+      await api.ledgerAddNote(kind, "settings.about", trimmed);
+      setNoteText("");
+      setNoteFeedback(t("ledger.saved"));
+      void api.ledgerStatus().then(setLedgerInfo).catch(() => {});
+    } catch (e) {
+      setNoteFeedback(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleFaultJournal = (enabled: boolean) => {
+    set({ faultJournalEnabled: enabled });
+    void api.ledgerSetEnabled(enabled).then(() => api.ledgerStatus().then(setLedgerInfo)).catch(() => {});
+  };
+
   return (
     <section className="about">
       <h3>{t("settings.about")}</h3>
@@ -716,6 +748,39 @@ function About() {
       <div className="button-row">
         <button className="button" onClick={() => info && void api.openUrl(`https://github.com/${info.repo}`)}>{t("about.source")}</button>
         <button className="button" onClick={() => info && void api.openUrl(`https://github.com/${info.repo}/blob/main/docs/THIRD_PARTY.md`)}>{t("about.notices")}</button>
+      </div>
+      <h3>{t("ledger.title")}</h3>
+      <Row label={t("ledger.faultToggle")} hint={t("ledger.faultToggleHint")}>
+        <Switch label={t("ledger.faultToggle")} checked={s.faultJournalEnabled} onChange={toggleFaultJournal} />
+      </Row>
+      <div className="field">
+        <label htmlFor="ledger-kind">{t("ledger.noteTitle")}</label>
+        <p className="hint">{t("ledger.noteHint")}</p>
+        <div className="segmented" role="radiogroup" aria-label={t("ledger.noteTitle")}>
+          {(["bug", "ux_polish", "idea"] as LedgerNoteKind[]).map((k) => (
+            <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
+              {tk(`ledger.kind.${k}`)}
+            </button>
+          ))}
+        </div>
+        <textarea
+          id="ledger-note"
+          className="text"
+          rows={3}
+          maxLength={2000}
+          placeholder={t("ledger.placeholder")}
+          value={noteText}
+          onChange={(e) => setNoteText(e.target.value)}
+        />
+        <div className="button-row">
+          <button type="button" className="button primary" disabled={!noteText.trim() || saving} onClick={() => void submitNote()}>
+            {t("ledger.save")}
+          </button>
+          {ledgerInfo && (
+            <span className="muted">{t("ledger.status", { notes: String(ledgerInfo.openNoteCount), faults: String(ledgerInfo.faultCount) })}</span>
+          )}
+        </div>
+        {noteFeedback && <p className="hint" role="status">{noteFeedback}</p>}
       </div>
     </section>
   );
