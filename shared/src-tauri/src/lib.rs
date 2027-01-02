@@ -137,7 +137,7 @@ async fn shells_detect() -> Vec<shells::FoundShell> {
 }
 
 #[tauri::command]
-fn pty_spawn(handle: AppHandle, app: State<App>, #[allow(unused_mut)] mut spec: pty::SpawnSpec, output: Channel<InvokeResponseBody>) -> Result<u32, Msg> {
+fn pty_spawn(handle: AppHandle, app: State<App>, #[allow(unused_mut)] mut spec: pty::SpawnSpec, output: Channel<InvokeResponseBody>) -> Result<pty::SpawnResult, Msg> {
     #[cfg(feature = "ks-selftest")]
     selftest::shell_env(&mut spec.env);
     let ctx = pty::Context { home: &app.home, integration_dir: &app.integration_dir, version: &app.version };

@@ -52,11 +52,150 @@ export interface SavedWorkspace {
 }
 
 const PARAM_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_-]{0,40})\s*\}\}/g;
-const DANGEROUS_RE = /(^|[;&|]\s*)(sudo\s|rm\s+-rf\b|git\s+reset\s+--hard\b|git\s+push\s+.*--force\b|drop\s+table\b|mkfs\b|dd\s+if=|format\s+[a-z]:)/i;
+const DANGEROUS_RE = /(^|[;&|\r\n]\s*)(sudo\s|rm\s+-rf\b|git\s+reset\s+--hard\b|git\s+push\s+.*--force\b|drop\s+table\b|mkfs\b|dd\s+if=|format\s+[a-z]:)/i;
+
+export interface PlannedWorkflowStep {
+  command: string;
+  split: "none" | "row" | "column" | "newTab";
+  cwd?: string;
+}
 
 /** Returns whether a command should ask for confirmation before running immediately. */
 export function isDestructiveCommand(command: string): boolean {
   return DANGEROUS_RE.test(command);
+}
+
+/** Renders the full execution plan for a workflow (all steps if multi-step, else the resolved command). */
+export function buildWorkflowPlan(
+  wf: Workflow,
+  values: Record<string, string>,
+  platform: Platform,
+  shellName = "",
+): PlannedWorkflowStep[] {
+  if (wf.steps && wf.steps.length > 0) {
+    return wf.steps.map((step) => {
+      const planned: PlannedWorkflowStep = {
+        command: renderTemplate(step.command, values, wf.params).trim(),
+        split: step.split ?? "none",
+      };
+      if (step.cwd !== undefined) planned.cwd = step.cwd;
+      return planned;
+    });
+  }
+  const rawCmd = resolveCommandForPlatform(wf, platform, shellName);
+  return [{ command: renderTemplate(rawCmd, values, wf.params).trim(), split: "none" }];
+}
+
+/** Formats all planned workflow steps in order (including split and cwd labels) for confirmation dialogs. */
+export function formatWorkflowPlanDetail(plan: PlannedWorkflowStep[]): string {
+  if (plan.length === 1 && plan[0].split === "none" && !plan[0].cwd) {
+    return plan[0].command;
+  }
+  return plan
+    .map((step, i) => {
+      const tags: string[] = [];
+      if (step.split !== "none") tags.push(step.split);
+      if (step.cwd) tags.push(`cwd: ${step.cwd}`);
+      const meta = tags.length > 0 ? ` [${tags.join(", ")}]` : "";
+      return `${i + 1}. ${step.command}${meta}`;
+    })
+    .join("\n");
+}
+
+/** Returns true if any step in the execution plan looks destructive. */
+export function hasDestructiveWorkflowStep(plan: PlannedWorkflowStep[]): boolean {
+  return plan.some((step) => isDestructiveCommand(step.command));
+}
+
+/** Deterministic content fingerprint for per-repo project workflow trust (FG-040). */
+export function workflowTrustKey(root: string, workflowId: string, plan: PlannedWorkflowStep[]): string {
+  return `${root}::${workflowId}::${JSON.stringify(plan)}`;
+}
+
+/** Returns true if inserting `command` directly into a PTY could trigger execution via CR/LF. */
+export function workflowHasLineBreak(command: string): boolean {
+  return /[\r\n]/.test(command);
+}
+
+export interface ExecuteWorkflowArgs {
+  wf: Workflow;
+  values: Record<string, string>;
+  platform: Platform;
+  shellId: string;
+  projectRoot: string;
+  trustedRoots: Set<string>;
+  immediateOverride?: boolean;
+  confirm(d: { title: string; body: string; detail?: string; ok: string; danger?: boolean }): Promise<boolean>;
+  toast(message: string): void;
+  typeText(text: string): void;
+  runStep(step: PlannedWorkflowStep): void;
+  texts: {
+    trustTitle: string;
+    trustBody(folder: string): string;
+    trustOk: string;
+    confirmTitle: string;
+    confirmBody: string;
+    runNow: string;
+    insertNewlineRefused: string;
+  };
+}
+
+/** Executes or inserts a workflow with full multi-step visibility, content-fingerprinted trust, and newline rejection. */
+export async function executeWorkflow(args: ExecuteWorkflowArgs): Promise<void> {
+  const { wf, values, platform, shellId, projectRoot, trustedRoots, immediateOverride, confirm, toast, typeText, runStep, texts } = args;
+  const rawCmd = resolveCommandForPlatform(wf, platform, shellId);
+  const rendered = renderTemplate(rawCmd, values, wf.params).trim();
+  const shouldRun = immediateOverride ?? wf.runMode === "run";
+  const hasSteps = !!(wf.steps && wf.steps.length > 0);
+
+  // Refuse inserting embedded CR/LF into a PTY where line breaks would auto-execute.
+  if (!shouldRun && workflowHasLineBreak(rendered)) {
+    toast(texts.insertNewlineRefused);
+    return;
+  }
+
+  const plan = buildWorkflowPlan(wf, values, platform, shellId);
+  const detail = formatWorkflowPlanDetail(plan);
+  const trustDetail = !shouldRun && hasSteps && rendered && !plan.some((p) => p.command === rendered)
+    ? `${rendered}\n${detail}`
+    : detail;
+
+  // Project workflows require explicit trust keyed by content fingerprint before running
+  // (or before inserting a multi-step workflow).
+  const needsTrust = wf.source === "project" && (shouldRun || hasSteps);
+  if (needsTrust) {
+    const key = workflowTrustKey(projectRoot, wf.id, plan);
+    if (!trustedRoots.has(key)) {
+      const ok = await confirm({
+        title: texts.trustTitle,
+        body: texts.trustBody(projectRoot),
+        detail: trustDetail,
+        ok: texts.trustOk,
+      });
+      if (!ok) return;
+      trustedRoots.add(key);
+    }
+  }
+
+  if (shouldRun && (wf.confirmBeforeRun || hasDestructiveWorkflowStep(plan))) {
+    const ok = await confirm({
+      title: texts.confirmTitle,
+      body: texts.confirmBody,
+      detail,
+      ok: texts.runNow,
+      danger: true,
+    });
+    if (!ok) return;
+  }
+
+  if (hasSteps && shouldRun) {
+    for (const step of plan) {
+      runStep(step);
+    }
+    return;
+  }
+
+  typeText(shouldRun ? rendered + "\r" : rendered);
 }
 
 /** Selects the most specific command variant for the active platform and shell. */

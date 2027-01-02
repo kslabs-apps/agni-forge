@@ -1,4 +1,8 @@
 # Agni Forge shell integration (PowerShell), passed with -EncodedCommand after the user's profile.
+if ($env:KSF_NONCE) {
+  $global:_ksf_nonce = $env:KSF_NONCE
+}
+Remove-Item Env:KSF_NONCE -ErrorAction SilentlyContinue
 if (-not $global:__ksfIntegrated) {
   $global:__ksfIntegrated = $true
   $global:__ksfOriginalPrompt = $function:prompt
@@ -8,10 +12,11 @@ if (-not $global:__ksfIntegrated) {
     $code = $global:LASTEXITCODE
     $e = [char]27
     $b = [char]7
+    $n = $global:_ksf_nonce
     $out = ''
     if (-not $global:__ksfFirst) {
       $c = if ($ok) { 0 } elseif ($code) { $code } else { 1 }
-      $out += "$e]133;D;$c$b"
+      $out += "$e]133;D;$c;ksf=$n$b"
     }
     $global:__ksfFirst = $false
     $loc = $executionContext.SessionState.Path.CurrentLocation
@@ -19,10 +24,10 @@ if (-not $global:__ksfIntegrated) {
       $p = $loc.ProviderPath -replace '\\', '/'
       $out += "$e]7;file://$env:COMPUTERNAME/$p$b"
     }
-    $out += "$e]133;A$b"
+    $out += "$e]133;A;ksf=$n$b"
     $rest = & $global:__ksfOriginalPrompt
     $global:LASTEXITCODE = $code
-    $out + $rest + "$e]133;B$b"
+    $out + $rest + "$e]133;B;ksf=$n$b"
   }
   # Command text (OSC 633;E) and command-start mark (OSC 133;C) when Enter runs a line.
   # Only when Enter is still PSReadLine's own AcceptLine, so a user's binding is kept.
@@ -51,11 +56,12 @@ if (-not $global:__ksfIntegrated) {
             $up = "$([char]27)[$($row - 2);3H"
             $back = "$([char]27)[$row;1H"
           }
+          $n = $global:_ksf_nonce
           if ($line) {
             $safe = ($line -replace '[\x00-\x1f]', ' ')
-            [Console]::Write("$up$([char]27)]633;E;$safe$([char]7)$back")
+            [Console]::Write("$up$([char]27)]633;E;ksf=$n;$safe$([char]7)$back")
           }
-          [Console]::Write("$([char]27)]133;C$([char]7)")
+          [Console]::Write("$([char]27)]133;C;ksf=$n$([char]7)")
         }
       }
     } catch {}

@@ -37,6 +37,11 @@ export interface SpawnSpec {
   rows: number;
 }
 
+export interface SpawnResult {
+  id: number;
+  nonce: string | null;
+}
+
 /** What deleting one named folder or file would remove (src-tauri/src/delete.rs). */
 export interface DeletePlan {
   path: string;
@@ -166,12 +171,12 @@ export function toBytes(m: unknown): Uint8Array {
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   shells: () => invoke<FoundShell[]>("shells_detect"),
-  spawn(spec: SpawnSpec, onData: (bytes: Uint8Array) => void): Promise<number> {
+  spawn(spec: SpawnSpec, onData: (bytes: Uint8Array) => void): Promise<SpawnResult> {
     const output = new Channel<unknown>();
     output.onmessage = (m) => {
       onData(toBytes(m));
     };
-    return invoke<number>("pty_spawn", { spec, output });
+    return invoke<SpawnResult>("pty_spawn", { spec, output });
   },
   write: (id: number, data: string) => invoke<void>("pty_write", { id, data }),
   resize: (id: number, cols: number, rows: number) => invoke<void>("pty_resize", { id, cols, rows }),

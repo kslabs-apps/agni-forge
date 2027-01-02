@@ -43,6 +43,13 @@ pub struct SpawnSpec {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SpawnResult {
+    pub id: u32,
+    pub nonce: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Exit {
     pub id: u32,
     pub code: u32,
@@ -88,13 +95,21 @@ impl Ptys {
         ctx: &Context,
         out: impl Fn(Vec<u8>) + Send + 'static,
         exited: impl FnOnce(Exit) + Send + 'static,
-    ) -> Result<u32, Msg> {
+    ) -> Result<SpawnResult, Msg> {
         let size = PtySize { rows: spec.rows.max(2), cols: spec.cols.max(2), pixel_width: 0, pixel_height: 0 };
         let pair = native_pty_system().openpty(size).map_err(|e| {
             self.record_fault(ks_utility::journal::EventCode::ShellHelperCrashed);
             msg!("error.ptyOpen", detail = e)
         })?;
-        let cmd = build_command(spec, ctx);
+        let candidate_nonce = if spec.shell_integration {
+            Some(integration::generate_nonce().map_err(|e| {
+                self.record_fault(ks_utility::journal::EventCode::ShellHelperCrashed);
+                msg!("error.ptyOpen", detail = e)
+            })?)
+        } else {
+            None
+        };
+        let (cmd, active_nonce) = build_command(spec, ctx, candidate_nonce.as_deref());
         let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
             self.record_fault(ks_utility::journal::EventCode::ShellHelperCrashed);
             msg!("error.spawn", program = &spec.program, detail = e)
@@ -153,7 +168,7 @@ impl Ptys {
                 exited(Exit { id, code });
             })
             .map_err(|e| msg!("error.spawn", program = &spec.program, detail = e))?;
-        Ok(id)
+        Ok(SpawnResult { id, nonce: active_nonce })
     }
 
     fn get(&self, id: u32) -> Option<Arc<Session>> {
@@ -301,15 +316,17 @@ pub fn start_dir(cwd: &str, home: &Path) -> PathBuf {
     if !cwd.is_empty() && p.is_absolute() && p.is_dir() { p.to_path_buf() } else { home.to_path_buf() }
 }
 
-fn build_command(spec: &SpawnSpec, ctx: &Context) -> CommandBuilder {
+fn build_command(spec: &SpawnSpec, ctx: &Context, nonce: Option<&str>) -> (CommandBuilder, Option<String>) {
     let mut program = spec.program.clone();
     let mut args = spec.args.clone();
     let mut env: Vec<(String, String)> = Vec::new();
+    let mut active_nonce = None;
     if spec.shell_integration {
-        let Integration { program: p, args: a, env: e } = integration::apply(&program, &args, ctx.integration_dir);
+        let Integration { program: p, args: a, env: e, nonce: n } = integration::apply_with_nonce(&program, &args, ctx.integration_dir, nonce);
         program = p;
         args = a;
         env = e;
+        active_nonce = n;
     }
     let mut cmd = CommandBuilder::new(&program);
     cmd.args(&args);
@@ -322,15 +339,15 @@ fn build_command(spec: &SpawnSpec, ctx: &Context) -> CommandBuilder {
     if cfg!(target_os = "macos") && std::env::var_os("LANG").is_none() && std::env::var_os("LC_ALL").is_none() {
         cmd.env("LANG", "en_US.UTF-8");
     }
-    for (k, v) in env {
-        cmd.env(k, v);
-    }
     for (k, v) in &spec.env {
-        if !k.is_empty() && !k.contains('=') {
+        if !k.is_empty() && !k.contains('=') && !k.eq_ignore_ascii_case("KSF_NONCE") {
             cmd.env(k, v);
         }
     }
-    cmd
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    (cmd, active_nonce)
 }
 
 #[cfg(test)]
@@ -358,7 +375,8 @@ mod tests {
                 let _ = tx2.send(None);
             },
         )
-        .expect("spawn");
+        .expect("spawn")
+        .id;
         let mut out = Vec::new();
         let mut answered = false;
         while let Ok(Some(b)) = rx.recv_timeout(Duration::from_secs(20)) {
@@ -431,7 +449,8 @@ mod tests {
                     },
                     |_| {},
                 )
-                .expect("spawn");
+                .expect("spawn")
+                .id;
             Self { ptys, id, rx, out: Vec::new(), answered: false }
         }
 
@@ -533,7 +552,8 @@ mod tests {
                     let _ = tx2.send(None);
                 },
             )
-            .expect("spawn");
+            .expect("spawn")
+            .id;
         let parts: Vec<String> = (0..64).map(|i| format!("{i:02},")).collect();
         let expected = format!("{}\n", parts.concat());
         for p in &parts {
@@ -575,6 +595,73 @@ mod tests {
         let faults = ledger.read_faults();
         assert_eq!(faults.len(), 1, "expected 1 recorded fault after real spawn failure");
         assert_eq!(faults[0].code, ks_utility::journal::EventCode::ShellHelperCrashed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // issue: FG-042
+    #[cfg(unix)]
+    #[test]
+    fn fg042_shell_integration_clears_ksf_nonce_from_child_env_and_signs_marks() {
+        let dir = std::env::temp_dir().join(format!("ksforge-nonce-pty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let si = dir.join("si");
+        std::fs::create_dir_all(&home).unwrap();
+        integration::install(&si).unwrap();
+
+        for shell in ["/bin/zsh", "/bin/bash"] {
+            if !Path::new(shell).is_file() {
+                continue;
+            }
+            let ptys = Arc::new(Ptys::default());
+            let ctx = Context { home: &home, integration_dir: &si, version: "0.0.0" };
+            let (tx, rx) = mpsc::channel::<Vec<u8>>();
+            let mut env = HashMap::new();
+            env.insert("HOME".into(), home.to_string_lossy().into_owned());
+            env.insert("KSF_NONCE".into(), "attacker-override".into());
+            let spawned = ptys
+                .spawn(
+                    &SpawnSpec {
+                        program: shell.into(),
+                        cwd: home.to_string_lossy().into_owned(),
+                        env,
+                        shell_integration: true,
+                        cols: 80,
+                        rows: 24,
+                        ..Default::default()
+                    },
+                    &ctx,
+                    move |b| {
+                        let _ = tx.send(b);
+                    },
+                    |_| {},
+                )
+                .expect("spawn integrated shell");
+            let nonce = spawned.nonce.expect("integrated shell must return nonce");
+            assert_eq!(nonce.len(), 32);
+            assert_ne!(nonce, "attacker-override");
+
+            let mut out = String::new();
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while !out.contains(&format!("]133;A;ksf={nonce}\x07")) && std::time::Instant::now() < deadline {
+                if let Ok(b) = rx.recv_timeout(Duration::from_millis(100)) {
+                    out.push_str(&String::from_utf8_lossy(&b));
+                }
+            }
+            assert!(out.contains(&format!("]133;A;ksf={nonce}\x07")), "{shell} missing signed 133;A: {out:?}");
+
+            // Check that child processes cannot see KSF_NONCE or _ksf_nonce in environ.
+            ptys.write(spawned.id, b"printf 'ENV=[%s][%s]\\n' \"$(printenv KSF_NONCE)\" \"$(printenv _ksf_nonce)\"; exit\r").unwrap();
+            while !out.contains("ENV=[][]") && std::time::Instant::now() < deadline {
+                if let Ok(b) = rx.recv_timeout(Duration::from_millis(100)) {
+                    out.push_str(&String::from_utf8_lossy(&b));
+                }
+            }
+            ptys.kill(spawned.id);
+            assert!(out.contains("ENV=[][]"), "{shell} leaked nonce to child env: {out:?}");
+            assert!(out.contains(&format!("]633;E;ksf={nonce};")), "{shell} missing signed 633;E: {out:?}");
+            assert!(out.contains(&format!("]133;C;ksf={nonce}\x07")), "{shell} missing signed 133;C: {out:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

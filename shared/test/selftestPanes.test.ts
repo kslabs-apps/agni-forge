@@ -139,7 +139,10 @@ test("FG-035 a pane that changes size while its shell starts tells the shell its
     transformCallback: () => 1,
     invoke: async (cmd: string, args: Record<string, unknown>) => {
       calls.push([cmd, args]);
-      if (cmd === "pty_spawn") s.term.resize(16, 14);
+      if (cmd === "pty_spawn") {
+        s.term.resize(16, 14);
+        return { id: 7, nonce: null };
+      }
       return 7;
     },
   } };

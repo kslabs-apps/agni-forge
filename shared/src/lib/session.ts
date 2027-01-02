@@ -91,6 +91,14 @@ interface InternalBlock extends BlockRecord {
 
 let blockSeq = 0;
 
+function nonceMatches(tag: string, nonce: string): boolean {
+  const expected = `ksf=${nonce}`;
+  if (tag.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= tag.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
 export class Session implements WebglOwner {
   readonly id: string;
   readonly element: HTMLDivElement;
@@ -113,6 +121,7 @@ export class Session implements WebglOwner {
 
   private commandStart = 0;
   private pendingCommandText = "";
+  private oscNonce: string | null = null;
   private inputStartMarker: IMarker | null = null;
   private inputStartCol = 0;
   private activeBlock: InternalBlock | null = null;
@@ -604,11 +613,28 @@ export class Session implements WebglOwner {
     });
   }
 
+  /** Sets the expected per-PTY shell integration nonce (null disables verification for unintegrated shells). */
+  setOscNonce(nonce: string | null): void {
+    this.oscNonce = nonce && nonce.length > 0 ? nonce : null;
+  }
+
+  private writePtyOutput(bytes: Uint8Array): void {
+    if (!this.hasOutput) {
+      this.hasOutput = true;
+      this.events.changed();
+    }
+    this.term.write(bytes, () => {
+      if (this.atPrompt) this.schedulePromptRead();
+    });
+  }
+
   private async start(): Promise<void> {
     this.exited = false;
     this.hasOutput = false;
     this.atPrompt = false;
     this.pendingInput = "";
+    this.pendingCommandText = "";
+    this.oscNonce = null;
     this.prompts = [];
     for (const b of this._blocks) this.disposeBlock(b);
     this._blocks = [];
@@ -616,8 +642,10 @@ export class Session implements WebglOwner {
     this.lastErrorViewportY = null;
     // What the shell is told: the pane may change its size while the shell starts (a quick second split).
     const size = { cols: this.term.cols, rows: this.term.rows };
+    let spawnedReady = false;
+    const earlyOutput: Uint8Array[] = [];
     try {
-      this.ptyId = await api.spawn(
+      const spawned = await api.spawn(
         {
           program: this.profile.program,
           args: this.profile.args,
@@ -627,15 +655,17 @@ export class Session implements WebglOwner {
           ...size,
         },
         (bytes) => {
-          if (!this.hasOutput) {
-            this.hasOutput = true;
-            this.events.changed();
+          if (!spawnedReady) {
+            earlyOutput.push(bytes);
+            return;
           }
-          this.term.write(bytes, () => {
-            if (this.atPrompt) this.schedulePromptRead();
-          });
+          this.writePtyOutput(bytes);
         },
       );
+      this.ptyId = spawned.id;
+      this.setOscNonce(spawned.nonce ?? null);
+      spawnedReady = true;
+      for (const chunk of earlyOutput) this.writePtyOutput(chunk);
       this.lastSize = size;
       this.fitNow(); // sends the new size if it changed meanwhile (FG-035)
       if (this.pendingInput) {
@@ -761,14 +791,22 @@ export class Session implements WebglOwner {
     if (withModifier) this.events.openLink(uri);
   }
 
-  /** OSC 633;E;<cmd>: captures exact executed command line from shell integration. */
+  /** OSC 633;E;<cmd> (or E;ksf=<nonce>;<cmd> when shell integration nonce is active). */
   private markVsCode(data: string): boolean {
     const semi = data.indexOf(";");
     const kind = semi >= 0 ? data.slice(0, semi) : data;
-    const rest = semi >= 0 ? data.slice(semi + 1) : "";
-    if (kind === "E") {
-      this.pendingCommandText = rest.trim();
+    const afterKind = semi >= 0 ? data.slice(semi + 1) : "";
+    if (kind !== "E") return true;
+    let rest = afterKind;
+    if (this.oscNonce !== null) {
+      const nextSemi = afterKind.indexOf(";");
+      if (nextSemi < 0) return true;
+      const tag = afterKind.slice(0, nextSemi);
+      if (!nonceMatches(tag, this.oscNonce)) return true;
+      rest = afterKind.slice(nextSemi + 1);
     }
+    // Preserve leading spaces/tabs so history.rs ignorespace drops secret commands (FG-041).
+    this.pendingCommandText = rest.replace(/[\r\n]+$/, "").trimEnd();
     return true;
   }
 
@@ -787,7 +825,21 @@ export class Session implements WebglOwner {
 
   /** OSC 133: A = prompt start, B = input start, C = command start, D;<code> = command end. */
   private mark(data: string): boolean {
-    const [kind, arg] = data.split(";");
+    const parts = data.split(";");
+    const kind = parts[0];
+    let arg: string | undefined;
+    if (this.oscNonce !== null) {
+      if (kind === "A" || kind === "B" || kind === "C") {
+        if (parts.length !== 2 || !nonceMatches(parts[1], this.oscNonce)) return true;
+      } else if (kind === "D") {
+        if (parts.length !== 3 || !nonceMatches(parts[2], this.oscNonce)) return true;
+        arg = parts[1];
+      } else {
+        return true;
+      }
+    } else {
+      arg = parts[1];
+    }
     const buf = this.term.buffer.active;
 
     if (kind === "C") this.events.commandStarted?.();
@@ -811,7 +863,8 @@ export class Session implements WebglOwner {
       this.events.promptInputChanged?.("");
       this.events.changed();
     } else if (kind === "C") {
-      const typed = this.pendingCommandText || this.getPromptInput().trim();
+      // Preserve leading spaces/tabs so history.rs ignorespace drops secret commands (FG-041).
+      const typed = this.pendingCommandText || this.getPromptInput().replace(/[\r\n]+$/, "").trimEnd();
       this.pendingCommandText = "";
       this.atPrompt = false;
       this.events.promptInputChanged?.("");

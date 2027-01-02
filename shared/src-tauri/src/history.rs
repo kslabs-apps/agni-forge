@@ -309,6 +309,9 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         let store = HistoryStore::new(&d);
         assert!(!store.record(" secret-leading-space", "/tmp", 0, 10, "zsh", 100));
+        // issue: FG-041
+        assert!(!store.record("  export TOKEN=abc", "/tmp", 0, 10, "zsh", 100));
+        assert!(!store.record("\texport PASS=123", "/tmp", 0, 10, "zsh", 100));
         assert!(!store.record("TOKEN=ghp_12345 echo hi", "/tmp", 0, 10, "zsh", 100));
         assert!(store.record("cargo test", "/proj/a", 0, 500, "zsh", 100));
         assert!(store.record("cargo test --release", "/proj/b", 0, 800, "zsh", 100));
