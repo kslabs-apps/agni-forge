@@ -15,3 +15,17 @@ test("the version's section is taken, and nothing of the next", () => {
   assert.doesNotMatch(mac, /Windows/);
   assert.equal(heading("windows-v1.0.0"), "Windows 1.0.0");
 });
+
+test("own-build notes include ks-utility, signing summary, and SHA256SUMS.sig line", () => {
+  const own = notes(log, "v0.2.0", {
+    buildPlace: "own",
+    ksUtility: "v0.44.4",
+    signing: "macOS: suite cert.\nWindows: not signed.",
+  });
+  assert.match(own, /^- B/m);
+  assert.match(own, /Built on ks-utility v0\.44\.4\./);
+  assert.match(own, /- macOS: suite cert\./);
+  assert.match(own, /- Windows: not signed\./);
+  assert.match(own, /SHA256SUMS\.sig/);
+  assert.doesNotMatch(own, /gh attestation verify/);
+});

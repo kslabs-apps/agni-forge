@@ -68,9 +68,21 @@ jobs:
       platform: ${{ needs.version.outputs.platform }}
     secrets: inherit
 
-  mac:
+  proofs:
     needs: version
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.version.outputs.platform != 'windows'
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    uses: kslabs-apps/ks-core/.github/workflows/release-proofs.yml@release
+    with:
+      platforms: "mac windows"
+      variant: ${{ needs.version.outputs.variant }}
+      target-sha: ${{ needs.version.outputs.production-commit || github.sha }}
+
+  mac:
+    needs: [version, proofs]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (vars.KS_BUILD_PLACE || 'own') != 'own' && needs.version.outputs.platform != 'windows'
     runs-on: ${{ vars.KS_MAC_RUNNER || 'macos-15' }}
     environment: ${{ needs.version.outputs.rehearsal != 'true' && 'production' || '' }}
     permissions:
@@ -175,8 +187,8 @@ jobs:
           renamed-from: "KS Forge"
 
   windows:
-    needs: [version, approve]
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.approve.result == 'success' && needs.version.outputs.platform != 'mac' }}
+    needs: [version, approve, proofs]
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (vars.KS_BUILD_PLACE || 'own') != 'own' && needs.approve.result == 'success' && needs.proofs.result == 'success' && needs.version.outputs.platform != 'mac' }}
     runs-on: ${{ vars.KS_WINDOWS_RUNNER || 'windows-2025' }}
     permissions:
       contents: read
@@ -258,8 +270,15 @@ jobs:
   # Attests every file (not in a rehearsal), checks they arrived unchanged and publishes:
   # a plain tag's release is marked latest, a platform tag's is not.
   publish:
-    needs: [version, approve, mac, windows]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    needs: [version, approve, proofs, mac, windows]
+    if: >-
+      ${{ !cancelled()
+      && (vars.KS_BUILD_PLACE || 'own') != 'own'
+      && needs.version.result == 'success'
+      && needs.approve.result == 'success'
+      && needs.proofs.result == 'success'
+      && (needs.version.outputs.platform == 'windows' || needs.mac.result == 'success')
+      && (needs.version.outputs.platform == 'mac' || needs.windows.result == 'success') }}
     permissions:
       contents: write
       id-token: write
@@ -283,3 +302,33 @@ jobs:
         ${{ needs.version.outputs.platform != 'mac' && format('{0}-windows-x64-setup.exe', needs.version.outputs.dev-version && format('ks-forge-dev-{0}', needs.version.outputs.dev-version) || format('ks-forge-v{0}', needs.version.outputs.version)) || '' }}
       title: Agni Forge ${{ needs.version.outputs.heading }}
       notes: node scripts/release-notes.mjs "$KS_TAG" > notes.md
+
+  # D121: when KS_BUILD_PLACE == 'own' (the default), macOS and Windows packages are built on our
+  # own M5 Mac and Sumit-PC via release-build.mjs + release-build.json (0 compile jobs on GitHub).
+  # own-release-publish.yml verifies the pre-uploaded draft, verifies the Windows setup on a clean
+  # runner, signs SHA256SUMS.sig, publishes the draft, and tells the site.
+  publish-own:
+    needs: [version, approve, proofs]
+    if: >-
+      ${{ !cancelled()
+      && (vars.KS_BUILD_PLACE || 'own') == 'own'
+      && needs.version.result == 'success'
+      && needs.approve.result == 'success'
+      && needs.proofs.result == 'success' }}
+    permissions:
+      contents: write
+      statuses: read
+    secrets: inherit
+    uses: kslabs-apps/ks-core/.github/workflows/own-release-publish.yml@release
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+      version: ${{ needs.version.outputs.version }}
+      platform: ${{ needs.version.outputs.platform }}
+      rehearsal: ${{ needs.version.outputs.rehearsal == 'true' }}
+      ks-utility: ${{ needs.version.outputs.ks-utility }}
+      renamed-from: "KS Forge"
+      notes: >-
+        node scripts/release-notes.mjs "$KS_TAG" --own --ks-utility "$KS_UTILITY"
+        --signing "macOS: signed with the suite's own certificate, not by Apple. Windows: not signed."
+        > notes.md
+      windows-test: CI=true sh desktop/windows/test-installer.sh "$KS_FILE" "Agni Forge" "KSForge"
