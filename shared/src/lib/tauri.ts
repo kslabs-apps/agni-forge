@@ -179,6 +179,7 @@ export const api = {
     return invoke<SpawnResult>("pty_spawn", { spec, output });
   },
   write: (id: number, data: string) => invoke<void>("pty_write", { id, data }),
+  ackPty: (id: number, bytes: number) => invoke<void>("pty_ack", { id, bytes }),
   resize: (id: number, cols: number, rows: number) => invoke<void>("pty_resize", { id, cols, rows }),
   kill: (id: number) => invoke<void>("pty_kill", { id }),
   busy: (ids: number[]) => invoke<number[]>("pty_busy", { ids }),

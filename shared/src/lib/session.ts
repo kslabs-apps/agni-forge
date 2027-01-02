@@ -77,6 +77,13 @@ export interface CursorRect {
 
 const MAX_MARKS = 2000;
 const MAX_BLOCKS = 400;
+// CSI DA1/DA2/DA3, DSR/CPR replies, and OSC replies terminated by BEL or ST (FG-045).
+const TERMINAL_QUERY_RESPONSE_RE = /^(?:\x1b\[[?>=][0-9;]*c|\x1b\[\??\d+(?:;\d+)*[Rn]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))$/;
+
+/** True when xterm.js `onData` emitted a synthetic terminal query response instead of user input. */
+export function isTerminalQueryResponse(data: string): boolean {
+  return TERMINAL_QUERY_RESPONSE_RE.test(data);
+}
 
 interface InternalBlock extends BlockRecord {
   promptMarker: IMarker | null;
@@ -133,6 +140,7 @@ export class Session implements WebglOwner {
   private search = new SearchAddon();
   private webgl: WebglAddon | null = null;
   private opened = false;
+  private disposed = false;
   private host: HTMLElement | null = null;
   private resizeObserver: ResizeObserver;
   private fitFrame = 0;
@@ -209,6 +217,7 @@ export class Session implements WebglOwner {
       return false;
     });
     this.term.onData((d) => {
+      if (this.disposed) return;
       if (this.exited) {
         if (d === "\r") void this.restart();
         return;
@@ -217,7 +226,7 @@ export class Session implements WebglOwner {
       if (this.ptyId === null) this.pendingInput += d;
       else {
         api.write(this.ptyId, d).catch((e) => this.events.error(e));
-        this.events.userInput?.(d);
+        if (!isTerminalQueryResponse(d)) this.events.userInput?.(d);
       }
       if (this.atPrompt) this.schedulePromptRead();
     });
@@ -379,6 +388,11 @@ export class Session implements WebglOwner {
     if (this.host !== host) return;
     this.resizeObserver.unobserve(host);
     this.host = null;
+  }
+
+  /** True when the shell has not exited and is running a command or has unprompted output (FG-043). */
+  get hasRunningCommand(): boolean {
+    return !this.exited && (this.activeBlock !== null || (!this.atPrompt && this.hasOutput));
   }
 
   get renderer(): "webgl" | "dom" {
@@ -619,16 +633,23 @@ export class Session implements WebglOwner {
   }
 
   private writePtyOutput(bytes: Uint8Array): void {
+    if (this.disposed) return;
+    const ptyId = this.ptyId;
+    const ackLen = bytes.byteLength;
     if (!this.hasOutput) {
       this.hasOutput = true;
       this.events.changed();
     }
     this.term.write(bytes, () => {
+      if (ptyId !== null && ackLen > 0) {
+        void api.ackPty(ptyId, ackLen).catch(() => {});
+      }
       if (this.atPrompt) this.schedulePromptRead();
     });
   }
 
   private async start(): Promise<void> {
+    if (this.disposed) return;
     this.exited = false;
     this.hasOutput = false;
     this.atPrompt = false;
@@ -655,6 +676,7 @@ export class Session implements WebglOwner {
           ...size,
         },
         (bytes) => {
+          if (this.disposed) return;
           if (!spawnedReady) {
             earlyOutput.push(bytes);
             return;
@@ -662,6 +684,10 @@ export class Session implements WebglOwner {
           this.writePtyOutput(bytes);
         },
       );
+      if (this.disposed) {
+        void api.kill(spawned.id);
+        return;
+      }
       this.ptyId = spawned.id;
       this.setOscNonce(spawned.nonce ?? null);
       spawnedReady = true;
@@ -673,20 +699,23 @@ export class Session implements WebglOwner {
         this.pendingInput = "";
         await api.write(this.ptyId, input).catch((e) => this.events.error(e));
       }
-      this.events.changed();
+      if (!this.disposed) this.events.changed();
     } catch (e) {
+      if (this.disposed) return;
       this.exited = true;
       this.events.error(e);
     }
   }
 
   async restart(): Promise<void> {
+    if (this.disposed) return;
     this.term.write("\x1b[0m\r\n");
     await this.start();
   }
 
   /** Called by the app when Rust reports the shell ended. */
   handleExit(code: number): void {
+    if (this.disposed) return;
     this.ptyId = null;
     this.exited = true;
     this.atPrompt = false;
@@ -1142,6 +1171,7 @@ export class Session implements WebglOwner {
   }
 
   dispose(): void {
+    this.disposed = true;
     webglPool.release(this.id);
     for (const b of this._blocks) this.disposeBlock(b);
     this._blocks = [];

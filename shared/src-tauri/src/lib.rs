@@ -159,6 +159,11 @@ fn pty_write(app: State<App>, id: u32, data: String) -> Result<(), Msg> {
 }
 
 #[tauri::command]
+fn pty_ack(app: State<App>, id: u32, bytes: usize) {
+    app.ptys.ack(id, bytes);
+}
+
+#[tauri::command]
 fn pty_resize(app: State<App>, id: u32, cols: u16, rows: u16) -> Result<(), Msg> {
     app.ptys.resize(id, cols, rows)
 }
@@ -874,6 +879,7 @@ pub fn run() {
             shells_detect,
             pty_spawn,
             pty_write,
+            pty_ack,
             pty_resize,
             pty_kill,
             pty_busy,
